@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MemoryCollector</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">Local MVP</p>
+        <h1>MemoryCollector</h1>
+      </div>
+      <div class="status-pill" id="apiStatus">Connecting</div>
+    </header>
+
+    <section class="automation-strip" aria-labelledby="automation-title">
+      <div class="panel-heading automation-heading">
+        <div>
+          <p class="eyebrow">Trusted Browser</p>
+          <h2 id="automation-title">Agent-Assisted Migration</h2>
+        </div>
+        <div class="automation-actions">
+          <button class="secondary-button" id="copyAgentTaskButton" type="button">
+            <i data-lucide="clipboard"></i>
+            <span>Copy Task</span>
+          </button>
+          <button class="primary-button" id="createAgentTaskButton" type="button">
+            <i data-lucide="list-checks"></i>
+            <span>Create Steps</span>
+          </button>
+        </div>
+      </div>
+      <div class="automation-grid">
+        <label>
+          <span>Source</span>
+          <select id="automationProvider"></select>
+        </label>
+        <fieldset class="target-picker">
+          <legend>Targets</legend>
+          <div id="migrationTargets" class="target-options"></div>
+        </fieldset>
+        <div class="migration-status" id="migrationStatus">Ready for trusted-browser agent steps</div>
+      </div>
+      <div class="agent-task-panel">
+        <textarea id="agentTaskOutput" class="agent-task-output" rows="14" readonly placeholder="Create agent steps for Copilot, Claude Code, or Codex"></textarea>
+      </div>
+    </section>
+
+    <details class="advanced-tools">
+      <summary>
+        <span>Manual tools and snapshot vault</span>
+        <i data-lucide="chevron-down"></i>
+      </summary>
+
+      <main class="workspace">
+        <section class="panel capture-panel" aria-labelledby="capture-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Fallback</p>
+              <h2 id="capture-title">Manual Capture</h2>
+            </div>
+            <button class="icon-button" id="copyQuestionButton" type="button" title="Copy memory question" aria-label="Copy memory question">
+              <i data-lucide="copy"></i>
+            </button>
+          </div>
+
+          <form id="captureForm" class="stack">
+            <label>
+              <span>Source</span>
+              <select id="sourceProvider" name="source_provider"></select>
+            </label>
+
+            <label>
+              <span>Memory question</span>
+              <textarea id="memoryQuestion" readonly rows="3"></textarea>
+            </label>
+
+            <label>
+              <span>Model answer</span>
+              <textarea id="rawText" name="raw_text" rows="10" placeholder="Paste the provider memory answer here"></textarea>
+            </label>
+
+            <label>
+              <span>Tags</span>
+              <input id="tags" name="tags" type="text" placeholder="work, preferences, project" />
+            </label>
+
+            <button class="primary-button" type="submit">
+              <i data-lucide="save"></i>
+              <span>Save Snapshot</span>
+            </button>
+          </form>
+        </section>
+
+        <section class="panel vault-panel" aria-labelledby="vault-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Vault</p>
+              <h2 id="vault-title">Memory Snapshots</h2>
+            </div>
+            <button class="icon-button" id="refreshButton" type="button" title="Refresh snapshots" aria-label="Refresh snapshots">
+              <i data-lucide="refresh-cw"></i>
+            </button>
+          </div>
+          <div id="snapshotList" class="snapshot-list"></div>
+        </section>
+
+        <section class="panel transfer-panel" aria-labelledby="transfer-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Transfer</p>
+              <h2 id="transfer-title">Handoff Prompt</h2>
+            </div>
+            <button class="icon-button" id="copyPromptButton" type="button" title="Copy handoff prompt" aria-label="Copy handoff prompt">
+              <i data-lucide="clipboard"></i>
+            </button>
+          </div>
+
+          <form id="transferForm" class="stack compact-stack">
+            <label>
+              <span>Target</span>
+              <select id="targetProvider" name="target_provider"></select>
+            </label>
+            <button class="secondary-button" type="submit">
+              <i data-lucide="send"></i>
+              <span>Generate Prompt</span>
+            </button>
+          </form>
+
+          <textarea id="promptOutput" class="prompt-output" rows="18" readonly></textarea>
+        </section>
+      </main>
+    </details>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>

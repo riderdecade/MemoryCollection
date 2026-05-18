@@ -1,0 +1,15 @@
+include README.md
+include LICENSE
+include CONTRIBUTING.md
+include SECURITY.md
+include CODE_OF_CONDUCT.md
+include OPEN_SOURCE_CHECKLIST.md
+recursive-include scripts *.ps1 *.bat
+recursive-include skills *.md *.ps1 *.py
+recursive-include static *
+recursive-include docs *.md
+prune data
+prune runtime
+prune build
+prune dist
+global-exclude __pycache__ *.py[cod] *.log *.pid

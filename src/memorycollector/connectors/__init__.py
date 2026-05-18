@@ -1,0 +1,1 @@
+"""Capture connector implementations and registry."""

@@ -1,0 +1,47 @@
+name: Feature request
+description: Suggest an improvement to MemoryCollector.
+title: "Feature: "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please describe the user workflow and privacy boundary. Do not include real memory contents or account details.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      placeholder: What workflow is hard or unreliable today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      placeholder: What should MemoryCollector do instead?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - CDP browser automation
+        - OpenCLI fallback
+        - CLI orchestration
+        - API/UI
+        - provider connector
+        - docs
+        - tests
+        - other
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: This request does not include private memory contents, credentials, tokens, cookies, or account screenshots.
+          required: true

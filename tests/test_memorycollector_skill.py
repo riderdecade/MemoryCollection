@@ -1,0 +1,108 @@
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_memorycollector_skill_documents_cdp_debug_chrome_workflow():
+    skill = ROOT / "skills" / "memorycollector-skill" / "SKILL.md"
+    reference = ROOT / "skills" / "memorycollector-skill" / "references" / "cdp-debug-chrome.md"
+    launcher = ROOT / "skills" / "memorycollector-skill" / "scripts" / "start_debug_chrome.ps1"
+
+    assert skill.exists()
+    assert reference.exists()
+    assert launcher.exists()
+
+    skill_text = skill.read_text(encoding="utf-8")
+    reference_text = reference.read_text(encoding="utf-8")
+    launcher_text = launcher.read_text(encoding="utf-8")
+
+    assert "--remote-debugging-port=9222" in skill_text
+    assert "connect_over_cdp" in skill_text
+    assert "127.0.0.1:9222/json/version" in reference_text
+    assert "Start-Process" in launcher_text
+    assert "ArgumentList" in launcher_text
+    assert '--user-data-dir=`"$ProfileDir`"' in launcher_text
+    assert "debug-chrome-profile" in launcher_text
+
+
+def test_agent_wrappers_point_to_memorycollector_skill_and_cdp():
+    wrapper_paths = [
+        ROOT / "CLAUDE.md",
+        ROOT / "src" / "memorycollector" / "host" / "codex" / "SKILL.md",
+        ROOT / "src" / "memorycollector" / "host" / "claude" / "AGENTS.md",
+        ROOT / ".github" / "copilot-instructions.md",
+        ROOT / ".github" / "prompts" / "migrate-memory.prompt.md",
+    ]
+
+    for path in wrapper_paths:
+        text = path.read_text(encoding="utf-8")
+        assert "MemoryCollectorSkill" in text
+        assert "--remote-debugging-port=9222" in text
+        assert "connect_over_cdp" in text
+        assert "cdp-status" in text
+        assert "cdp-open" in text
+        assert "cdp-collect" in text
+        assert "cdp-inject" in text
+
+
+def test_skill_documents_explicit_user_intervention_prompts():
+    paths = [
+        ROOT / "CLAUDE.md",
+        ROOT / "skills" / "memorycollector-skill" / "SKILL.md",
+        ROOT / "skills" / "memorycollector-skill" / "references" / "cdp-debug-chrome.md",
+        ROOT / "src" / "memorycollector" / "host" / "codex" / "SKILL.md",
+        ROOT / "src" / "memorycollector" / "host" / "claude" / "AGENTS.md",
+        ROOT / ".github" / "copilot-instructions.md",
+        ROOT / ".github" / "prompts" / "migrate-memory.prompt.md",
+    ]
+
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        assert "USER_ACTION_REQUIRED" in text
+        assert "what the user must do" in text
+        assert "how to continue" in text
+
+
+def test_skill_documents_fresh_complete_migration_guardrails():
+    paths = [
+        ROOT / "AGENTS.md",
+        ROOT / "README.md",
+        ROOT / "skills" / "memorycollector-skill" / "SKILL.md",
+    ]
+
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        assert "complete extraction" in text
+        assert "newly printed snapshot_id" in text
+        assert "prompt metadata" in text
+        assert "python -m memorycollector.cli snapshots" in text
+
+
+def test_skill_documents_cdp_first_fresh_migration():
+    paths = [
+        ROOT / "AGENTS.md",
+        ROOT / "README.md",
+        ROOT / "skills" / "memorycollector-skill" / "SKILL.md",
+    ]
+
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        assert "CDP-first" in text
+        assert "pipeline_log" in text
+        assert "migrate-fresh" in text
+        assert "UTF-8" in text
+        assert "new chat" in text
+        assert "save durable memory" in text
+
+
+def test_readme_documents_bilingual_fresh_setup_contract():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert "Setup Checklist" in readme
+    assert "从零配置清单" in readme
+    assert "python -m memorycollector.cli doctor" in readme
+    assert "OpenCLI is optional" in readme
+    assert "OpenCLI 是可选项" in readme
+    assert "USER_ACTION_REQUIRED" in readme
+    assert "memory-records" in readme

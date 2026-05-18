@@ -1,0 +1,276 @@
+from fastapi.testclient import TestClient
+
+from memorycollector.app import create_app
+from memorycollector.automation.jobs import AutomationResponse
+
+
+class FakeAutomationConnector:
+    def __init__(self):
+        self.opened_provider = None
+        self.collected_provider = None
+        self.injected_provider = None
+        self.injected_prompt = None
+        self.injected_providers = []
+
+    def open_provider(self, provider_id: str) -> dict:
+        self.opened_provider = provider_id
+        return {"ok": True, "provider_id": provider_id, "message": "opened"}
+
+    def collect_question_pack(self, provider_id: str, questions: list) -> list[AutomationResponse]:
+        self.collected_provider = provider_id
+        return [
+            AutomationResponse(
+                question_id=question.id,
+                question_text=question.text,
+                answer_text=f"The user provided complete memory context for {question.id}.",
+                status="completed",
+            )
+            for question in questions
+        ]
+
+    def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+        self.injected_provider = provider_id
+        self.injected_prompt = prompt
+        self.injected_providers.append(provider_id)
+        return {"ok": True, "provider_id": provider_id, "prompt": prompt, "message": "injected"}
+
+
+def _client(tmp_path, automation_connector=None) -> TestClient:
+    app = create_app(
+        store_path=tmp_path / "memory_store.json",
+        mount_static=False,
+        automation_connector=automation_connector,
+        enable_shutdown=False,
+    )
+    return TestClient(app)
+
+
+def test_health_endpoint(tmp_path):
+    client = _client(tmp_path)
+
+    response = client.get("/api/health")
+
+    assert response.status_code == 200
+    assert response.json()["ok"] is True
+
+
+def test_providers_include_mainstream_web_models(tmp_path):
+    client = _client(tmp_path)
+
+    response = client.get("/api/providers")
+
+    assert response.status_code == 200
+    providers = {provider["id"]: provider for provider in response.json()["providers"]}
+    assert providers["chatgpt"]["connector_id"] == "manual_paste"
+    assert providers["gemini"]["supports_web_automation"] is True
+    assert providers["claude"]["memory_question"]
+    assert providers["deepseek"]["supports_web_automation"] is True
+
+
+def test_question_packs_endpoint_returns_multi_turn_pack(tmp_path):
+    client = _client(tmp_path)
+
+    response = client.get("/api/question-packs")
+
+    assert response.status_code == 200
+    packs = {pack["provider_id"]: pack for pack in response.json()["question_packs"]}
+    assert len(packs["chatgpt"]["questions"]) >= 6
+    assert packs["chatgpt"]["id"] == "full_memory"
+    assert len(packs["deepseek"]["questions"]) >= 6
+
+
+def test_capture_list_and_transfer_flow(tmp_path):
+    client = _client(tmp_path)
+
+    capture_response = client.post(
+        "/api/captures",
+        json={
+            "source_provider": "chatgpt",
+            "raw_text": "User prefers lightweight Windows demos and extensible connector design.",
+            "tags": ["mvp", "windows"],
+        },
+    )
+
+    assert capture_response.status_code == 201
+    snapshot = capture_response.json()["snapshot"]
+    assert snapshot["id"]
+    assert snapshot["source_provider"] == "chatgpt"
+    assert snapshot["summary"] == "User prefers lightweight Windows demos and extensible connector design."
+
+    list_response = client.get("/api/snapshots")
+
+    assert list_response.status_code == 200
+    snapshots = list_response.json()["snapshots"]
+    assert [item["id"] for item in snapshots] == [snapshot["id"]]
+
+    transfer_response = client.post(
+        "/api/transfer",
+        json={"target_provider": "gemini", "snapshot_ids": [snapshot["id"]]},
+    )
+
+    assert transfer_response.status_code == 200
+    prompt = transfer_response.json()["prompt"]
+    assert "Target provider: Gemini" in prompt
+    assert "Source provider: ChatGPT" in prompt
+    assert "extensible connector design" in prompt
+
+
+def test_memory_records_endpoint_returns_traceable_snapshot_inventory(tmp_path):
+    client = _client(tmp_path)
+
+    capture_response = client.post(
+        "/api/captures",
+        json={
+            "source_provider": "chatgpt",
+            "raw_text": "User prefers clean open-source setup docs and traceable memory records.",
+            "tags": ["open-source"],
+        },
+    )
+    snapshot_id = capture_response.json()["snapshot"]["id"]
+
+    records_response = client.get("/api/memory/records")
+    detail_response = client.get(f"/api/memory/records/{snapshot_id}")
+
+    assert records_response.status_code == 200
+    records = records_response.json()["records"]
+    assert [record["snapshot_id"] for record in records] == [snapshot_id]
+    assert records[0]["source_provider"] == "chatgpt"
+    assert records[0]["created_at"]
+    assert "artifacts" in records[0]
+
+    assert detail_response.status_code == 200
+    detail = detail_response.json()["record"]
+    assert detail["snapshot_id"] == snapshot_id
+    assert detail["trace"]
+
+
+def test_empty_capture_is_rejected(tmp_path):
+    client = _client(tmp_path)
+
+    response = client.post(
+        "/api/captures",
+        json={"source_provider": "chatgpt", "raw_text": "   "},
+    )
+
+    assert response.status_code == 422
+
+
+def test_browser_open_and_automation_job_flow(tmp_path):
+    automation_connector = FakeAutomationConnector()
+    client = _client(tmp_path, automation_connector=automation_connector)
+
+    open_response = client.post("/api/browser/open", json={"provider_id": "chatgpt"})
+
+    assert open_response.status_code == 200
+    assert automation_connector.opened_provider == "chatgpt"
+
+    job_response = client.post(
+        "/api/automation/jobs",
+        json={"provider_id": "chatgpt", "question_pack_id": "full_memory"},
+    )
+
+    assert job_response.status_code == 201
+    job = job_response.json()["job"]
+    assert job["status"] == "completed"
+    assert job["snapshot_id"]
+    assert job["completed_questions"] >= 6
+
+    status_response = client.get(f"/api/automation/jobs/{job['id']}")
+
+    assert status_response.status_code == 200
+    assert status_response.json()["job"]["snapshot_id"] == job["snapshot_id"]
+
+    snapshots_response = client.get("/api/snapshots")
+    snapshots = snapshots_response.json()["snapshots"]
+    assert any(snapshot["id"] == job["snapshot_id"] for snapshot in snapshots)
+
+
+def test_browser_inject_uses_saved_snapshot_prompt(tmp_path):
+    automation_connector = FakeAutomationConnector()
+    client = _client(tmp_path, automation_connector=automation_connector)
+
+    capture_response = client.post(
+        "/api/captures",
+        json={
+            "source_provider": "deepseek",
+            "raw_text": "User prefers concise technical communication and wants cross-host migration demos.",
+            "tags": ["migration", "deepseek"],
+        },
+    )
+    snapshot_id = capture_response.json()["snapshot"]["id"]
+
+    inject_response = client.post(
+        "/api/browser/inject",
+        json={"target_provider": "chatgpt", "snapshot_ids": [snapshot_id]},
+    )
+
+    assert inject_response.status_code == 200
+    payload = inject_response.json()
+    assert payload["ok"] is True
+    assert payload["provider_id"] == "chatgpt"
+    assert automation_connector.injected_provider == "chatgpt"
+    assert "user-provided continuity context" in automation_connector.injected_prompt
+    assert "cross-host migration demos" in automation_connector.injected_prompt
+
+
+def test_migration_endpoint_collects_deepseek_and_injects_chatgpt_and_gemini(tmp_path):
+    automation_connector = FakeAutomationConnector()
+    client = _client(tmp_path, automation_connector=automation_connector)
+
+    response = client.post(
+        "/api/migrations",
+        json={
+            "source_provider": "deepseek",
+            "target_providers": ["chatgpt", "gemini"],
+            "question_pack_id": "full_memory",
+        },
+    )
+
+    assert response.status_code == 201
+    payload = response.json()
+    snapshot = payload["snapshot"]
+    targets = payload["targets"]
+    assert snapshot["source_provider"] == "deepseek"
+    assert snapshot["id"]
+    assert [target["provider_id"] for target in targets] == ["chatgpt", "gemini"]
+    assert all(target["ok"] is True for target in targets)
+    assert automation_connector.collected_provider == "deepseek"
+    assert automation_connector.injected_providers == ["chatgpt", "gemini"]
+
+    snapshots_response = client.get("/api/snapshots")
+    snapshots = snapshots_response.json()["snapshots"]
+    assert any(item["id"] == snapshot["id"] for item in snapshots)
+
+
+def test_agent_task_endpoint_returns_trusted_browser_workflow(tmp_path):
+    client = _client(tmp_path, automation_connector=FakeAutomationConnector())
+
+    response = client.post(
+        "/api/agent/tasks",
+        json={
+            "source_provider": "gemini",
+            "target_providers": ["chatgpt", "deepseek"],
+            "question_pack_id": "full_memory",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["mode"] == "agent_assisted"
+    assert payload["source_provider"] == "gemini"
+    assert payload["target_providers"] == ["chatgpt", "deepseek"]
+    assert len(payload["questions"]) >= 6
+    assert "already-opened, trusted browser" in payload["task_prompt"]
+    assert "Do not launch MemoryCollector's Playwright browser" in payload["task_prompt"]
+    assert "python -m memorycollector.cli save-capture" in payload["task_prompt"]
+    assert "python -m memorycollector.cli build-prompt" in payload["task_prompt"]
+    assert "Do not call MemoryCollector's local API from provider web pages" in payload["task_prompt"]
+
+
+def test_shutdown_route_is_registered_without_exiting_tests(tmp_path):
+    client = _client(tmp_path)
+
+    response = client.post("/api/service/shutdown")
+
+    assert response.status_code == 200
+    assert response.json()["ok"] is True

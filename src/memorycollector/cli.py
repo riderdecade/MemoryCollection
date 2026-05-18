@@ -1,0 +1,1122 @@
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+import sys
+from uuid import uuid4
+
+from memorycollector.automation.collector import (
+    build_derived_memory_package_from_snapshot,
+    build_snapshot_from_automation,
+    build_transfer_package_from_snapshot,
+    validate_complete_responses,
+)
+from memorycollector.connectors.cdp import DEFAULT_CDP_ENDPOINT, CdpAutomationConnector
+from memorycollector.agent_tasks import build_agent_task
+from memorycollector.captures import render_capture_markdown
+from memorycollector.connectors.registry import get_connector, list_providers
+from memorycollector.connectors.web import WebAutomationConnector
+from memorycollector.extraction import CollectionReport, coerce_collection_report
+from memorycollector.freshness import validate_fresh_snapshot_for_run, validate_snapshots_are_latest_in_store
+from memorycollector.memory_backends import FullSnapshotMemoryBackend
+from memorycollector.models import CaptureRequest
+from memorycollector.orchestration.collect_and_inject import (
+    DEFAULT_PROFILE_DIR,
+    DEFAULT_STORE_PATH,
+    build_prompt_from_snapshots,
+    collect_snapshot,
+    inject_snapshots,
+    load_snapshots,
+    migrate_memory,
+    open_browser,
+)
+from memorycollector.pipeline import PipelineEventLogger
+from memorycollector.question_packs import get_question_pack, list_question_packs
+from memorycollector.storage import JsonSnapshotStore
+from memorycollector.transfer import build_settings_import_text, build_transfer_prompt, provider_name
+from memorycollector.transports import OpenCliTransport, TransportAttempt, choose_transport
+from memorycollector.verification import (
+    VerificationResult,
+    has_blocking_failures,
+    verify_cdp_endpoint,
+    verify_environment,
+    verify_runtime_paths,
+    verify_snapshot_artifacts,
+    verify_snapshot_freshness,
+)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="memorycollector")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    subparsers.add_parser("providers")
+    subparsers.add_parser("question-packs")
+
+    doctor = subparsers.add_parser("doctor")
+    doctor.add_argument("--store", default=str(DEFAULT_STORE_PATH))
+    doctor.add_argument("--raw-dir", default="runtime/agent_runs")
+    doctor.add_argument("--endpoint", default=DEFAULT_CDP_ENDPOINT)
+    doctor.add_argument(
+        "--chrome-path",
+        default=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    )
+    doctor.add_argument("--skip-cdp", action="store_true", default=False)
+
+    snapshots = subparsers.add_parser("snapshots")
+    snapshots.add_argument("--store", default=str(DEFAULT_STORE_PATH))
+
+    memory_records = subparsers.add_parser("memory-records")
+    memory_records.add_argument("--store", default=str(DEFAULT_STORE_PATH))
+    memory_records.add_argument("--source-provider")
+    memory_records.add_argument("--snapshot-id")
+
+    open_browser_parser = subparsers.add_parser("open-browser")
+    open_browser_parser.add_argument("--provider", required=True)
+    open_browser_parser.add_argument("--profile-dir", default=str(DEFAULT_PROFILE_DIR))
+
+    collect = subparsers.add_parser("collect")
+    collect.add_argument("--store", default=str(DEFAULT_STORE_PATH))
+    collect.add_argument("--provider", required=True)
+    collect.add_argument("--question-pack", default="full_memory")
+    collect.add_argument("--profile-dir", default=str(DEFAULT_PROFILE_DIR))
+
+    build_prompt = subparsers.add_parser("build-prompt")
+    _add_snapshot_args(build_prompt)
+    build_prompt.add_argument("--output-file")
+
+    inject = subparsers.add_parser("inject")
+    _add_snapshot_args(inject)
+    inject.add_argument("--profile-dir", default=str(DEFAULT_PROFILE_DIR))
+
+    migrate = subparsers.add_parser("migrate")
+    migrate.add_argument("--store", default=str(DEFAULT_STORE_PATH))
+    migrate.add_argument("--source-provider", default="deepseek")
+    migrate.add_argument("--target-provider", action="append", dest="target_providers")
+    migrate.add_argument("--question-pack", default="full_memory")
+    migrate.add_argument("--profile-dir", default=str(DEFAULT_PROFILE_DIR))
+
+    migrate_fresh = subparsers.add_parser("migrate-fresh")
+    migrate_fresh.add_argument("--store", default=str(DEFAULT_STORE_PATH))
+    migrate_fresh.add_argument("--source-provider", default="deepseek")
+    migrate_fresh.add_argument("--target-provider", action="append", dest="target_providers")
+    migrate_fresh.add_argument("--question-pack", default="full_memory")
+    migrate_fresh.add_argument("--raw-dir", default="runtime/agent_runs")
+    migrate_fresh.add_argument("--endpoint", default=DEFAULT_CDP_ENDPOINT)
+    migrate_fresh.add_argument("--transport", choices=["cdp", "opencli", "auto"], default="cdp")
+    migrate_fresh.add_argument("--prefer-opencli", action="store_true", default=False)
+    migrate_fresh.add_argument("--no-opencli", action="store_true", default=False)
+    migrate_fresh.add_argument("--pipeline-log")
+
+    agent_task = subparsers.add_parser("agent-task")
+    agent_task.add_argument("--source-provider", default="chatgpt")
+    agent_task.add_argument("--target-provider", action="append", dest="target_providers")
+    agent_task.add_argument("--question-pack", default="full_memory")
+
+    save_capture = subparsers.add_parser("save-capture")
+    save_capture.add_argument("--store", default=str(DEFAULT_STORE_PATH))
+    save_capture.add_argument("--source-provider", required=True)
+    save_capture.add_argument("--raw-file", required=True)
+    save_capture.add_argument("--title")
+    save_capture.add_argument("--source-question", default="full_memory")
+    save_capture.add_argument("--tag", action="append", dest="tags")
+
+    cdp_status = subparsers.add_parser("cdp-status")
+    cdp_status.add_argument("--endpoint", default=DEFAULT_CDP_ENDPOINT)
+
+    cdp_open = subparsers.add_parser("cdp-open")
+    cdp_open.add_argument("--provider", required=True)
+    cdp_open.add_argument("--endpoint", default=DEFAULT_CDP_ENDPOINT)
+
+    cdp_collect = subparsers.add_parser("cdp-collect")
+    cdp_collect.add_argument("--store", default=str(DEFAULT_STORE_PATH))
+    cdp_collect.add_argument("--provider", required=True)
+    cdp_collect.add_argument("--question-pack", default="full_memory")
+    cdp_collect.add_argument("--raw-file", required=True)
+    cdp_collect.add_argument("--endpoint", default=DEFAULT_CDP_ENDPOINT)
+    cdp_collect.add_argument("--tag", action="append", dest="tags")
+
+    cdp_inject = subparsers.add_parser("cdp-inject")
+    _add_snapshot_args(cdp_inject)
+    cdp_inject.add_argument("--endpoint", default=DEFAULT_CDP_ENDPOINT)
+    cdp_inject.add_argument("--prompt-file")
+
+    verify_pipeline = subparsers.add_parser("verify-pipeline")
+    verify_pipeline.add_argument("--store", default=str(DEFAULT_STORE_PATH))
+    verify_pipeline.add_argument("--snapshot-id", required=True)
+    verify_pipeline.add_argument("--target-provider")
+    verify_pipeline.add_argument("--prompt-file")
+    verify_pipeline.add_argument(
+        "--chrome-path",
+        default=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    )
+
+    return parser
+
+
+def _add_snapshot_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--store", default=str(DEFAULT_STORE_PATH))
+    parser.add_argument("--snapshot-id", action="append", required=True)
+    parser.add_argument("--target-provider", required=True)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    try:
+        if args.command == "providers":
+            for provider in list_providers():
+                print(
+                    f"{provider.id}\t{provider.name}\tconnector={provider.connector_id}\t"
+                    f"web_automation={str(provider.supports_web_automation).lower()}"
+                )
+            return 0
+
+        if args.command == "question-packs":
+            for pack in list_question_packs():
+                print(f"{pack.provider_id}\t{pack.id}\tquestions={len(pack.questions)}")
+            return 0
+
+        if args.command == "doctor":
+            results = []
+            results.extend(verify_environment(chrome_path=args.chrome_path))
+            results.extend(verify_runtime_paths(store_path=Path(args.store), raw_dir=Path(args.raw_dir)))
+            if not args.skip_cdp:
+                results.extend(verify_cdp_endpoint(args.endpoint))
+            _print_verification_results(results)
+            return 1 if has_blocking_failures(results) else 0
+
+        if args.command == "snapshots":
+            _print_snapshots(Path(args.store))
+            return 0
+
+        if args.command == "memory-records":
+            _print_memory_records(Path(args.store), source_provider=args.source_provider, snapshot_id=args.snapshot_id)
+            return 0
+
+        if args.command == "open-browser":
+            connector = WebAutomationConnector(Path(args.profile_dir))
+            result = open_browser(args.provider, profile_dir=Path(args.profile_dir), connector=connector)
+            print(result.get("message", "Opened browser."))
+            return 0
+
+        if args.command == "collect":
+            connector = WebAutomationConnector(Path(args.profile_dir))
+            snapshot = collect_snapshot(
+                args.provider,
+                question_pack_id=args.question_pack,
+                store_path=Path(args.store),
+                profile_dir=Path(args.profile_dir),
+                connector=connector,
+            )
+            print(f"snapshot_id={snapshot.id}")
+            return 0
+
+        if args.command == "build-prompt":
+            snapshots = load_snapshots(args.snapshot_id, store_path=Path(args.store))
+            prompt = build_transfer_prompt(args.target_provider, snapshots)
+            if args.output_file:
+                output_file = Path(args.output_file)
+                _write_prompt_file(output_file, prompt, args.target_provider, snapshots)
+                print(f"prompt_file={output_file}")
+                print(f"prompt_metadata_file={_prompt_metadata_path(output_file)}")
+                return 0
+            print(prompt)
+            return 0
+
+        if args.command == "inject":
+            connector = WebAutomationConnector(Path(args.profile_dir))
+            result = inject_snapshots(
+                args.target_provider,
+                args.snapshot_id,
+                store_path=Path(args.store),
+                profile_dir=Path(args.profile_dir),
+                connector=connector,
+            )
+            print(result.get("message", "Injected prompt."))
+            return 0
+
+        if args.command == "migrate":
+            connector = WebAutomationConnector(Path(args.profile_dir))
+            result = migrate_memory(
+                source_provider=args.source_provider,
+                target_providers=args.target_providers or ["chatgpt", "gemini"],
+                question_pack_id=args.question_pack,
+                store_path=Path(args.store),
+                profile_dir=Path(args.profile_dir),
+                connector=connector,
+            )
+            snapshot = result["snapshot"]
+            targets = result["targets"]
+            print(f"snapshot_id={snapshot.id}")
+            for target in targets:
+                ok = str(bool(target.get("ok"))).lower()
+                print(f"target={target.get('provider_id')}\tok={ok}\tmessage={target.get('message', '')}")
+            return 0 if all(target.get("ok") for target in targets) else 1
+
+        if args.command == "migrate-fresh":
+            return _migrate_fresh(args)
+
+        if args.command == "agent-task":
+            task = build_agent_task(
+                args.source_provider,
+                args.target_providers or ["gemini", "deepseek"],
+                question_pack_id=args.question_pack,
+            )
+            print(task["task_prompt"])
+            return 0
+
+        if args.command == "save-capture":
+            raw_text = sys.stdin.read() if args.raw_file == "-" else Path(args.raw_file).read_text(encoding="utf-8")
+            request = CaptureRequest(
+                source_provider=args.source_provider,
+                raw_text=raw_text,
+                title=args.title,
+                tags=args.tags or [],
+                source_question=args.source_question,
+                capture_method="manual_paste",
+            )
+            snapshot = get_connector("manual_paste").capture(request)
+            if args.raw_file != "-":
+                snapshot.metadata["raw_file"] = str(Path(args.raw_file))
+            JsonSnapshotStore(Path(args.store)).save(snapshot)
+            print(f"snapshot_id={snapshot.id}")
+            return 0
+
+        if args.command == "cdp-status":
+            result = CdpAutomationConnector(args.endpoint).status()
+            print(f"endpoint={result.get('endpoint', '')}")
+            print(f"browser={result.get('browser', '')}")
+            for page in result.get("pages", []):
+                print(f"page\t{page.get('title', '')}\t{page.get('url', '')}")
+            return 0
+
+        if args.command == "cdp-open":
+            result = CdpAutomationConnector(args.endpoint).open_provider(args.provider)
+            print(f"provider={result.get('provider_id', args.provider)}")
+            print(f"url={result.get('url', '')}")
+            return 0
+
+        if args.command == "cdp-collect":
+            question_pack = get_question_pack(args.provider, args.question_pack)
+            migration_run_id = str(uuid4())
+            collection_started_at = datetime.now(timezone.utc).isoformat()
+            cdp_connector = CdpAutomationConnector(args.endpoint)
+            responses = cdp_connector.collect_question_pack(
+                args.provider,
+                question_pack.questions,
+            )
+            collection_report = _collection_report_for(
+                question_pack.questions,
+                responses,
+                getattr(cdp_connector, "last_collection_report", None),
+            )
+            collection_completed_at = datetime.now(timezone.utc).isoformat()
+            raw_file = Path(args.raw_file)
+            raw_file.parent.mkdir(parents=True, exist_ok=True)
+            raw_file.write_text(
+                render_capture_markdown(
+                    provider_id=args.provider,
+                    provider_name=provider_name(args.provider),
+                    transport="cdp",
+                    migration_run_id=migration_run_id,
+                    question_pack_id=question_pack.id,
+                    question_pack_version=question_pack.version,
+                    responses=responses,
+                    collection_started_at=collection_started_at,
+                    collection_completed_at=collection_completed_at,
+                    extraction_rounds=collection_report.rounds_attempted,
+                    retry_question_ids=collection_report.retry_question_ids,
+                    attempt_count_by_question=collection_report.attempt_count_by_question,
+                    final_answer_round_by_question=collection_report.final_answer_round_by_question,
+                ),
+                encoding="utf-8",
+            )
+            validate_complete_responses(question_pack.questions, responses)
+            snapshot = build_snapshot_from_automation(args.provider, args.question_pack, responses)
+            snapshot.metadata["raw_file"] = str(raw_file)
+            memory_file = _default_exact_answers_path(raw_file)
+            memory_file.write_text(snapshot.raw_text, encoding="utf-8")
+            snapshot.metadata["memory_file"] = str(memory_file)
+            transfer_package_file = _default_transfer_package_path(raw_file)
+            transfer_package_file.write_text(
+                str(snapshot.metadata.get("transfer_package", "")),
+                encoding="utf-8",
+            )
+            snapshot.metadata["transfer_package_file"] = str(transfer_package_file)
+            derived_memory_file = _default_derived_memory_package_path(raw_file)
+            derived_memory_file.write_text(
+                str(snapshot.metadata.get("derived_memory_package", "")),
+                encoding="utf-8",
+            )
+            snapshot.metadata["derived_memory_file"] = str(derived_memory_file)
+            snapshot.metadata["expected_question_count"] = len(question_pack.questions)
+            snapshot.metadata["completed_question_count"] = len(responses)
+            snapshot.metadata["extraction_rounds"] = collection_report.rounds_attempted
+            snapshot.metadata["retry_question_ids"] = collection_report.retry_question_ids
+            snapshot.metadata["attempt_count_by_question"] = collection_report.attempt_count_by_question
+            snapshot.metadata["final_answer_round_by_question"] = collection_report.final_answer_round_by_question
+            snapshot.metadata["migration_run_id"] = migration_run_id
+            snapshot.metadata["transport"] = "cdp"
+            snapshot.metadata["question_pack_version"] = question_pack.version
+            snapshot.metadata["collection_started_at"] = collection_started_at
+            snapshot.metadata["collection_completed_at"] = collection_completed_at
+            snapshot.metadata["transport_attempts"] = [
+                {"name": "cdp", "ok": True, "reason": "cdp_collect", "at": collection_started_at}
+            ]
+            snapshot.tags = [*snapshot.tags, "cdp-debug-chrome", *(args.tags or [])]
+            JsonSnapshotStore(Path(args.store)).save(snapshot)
+            print(f"raw_file={raw_file}")
+            print(f"memory_file={memory_file}")
+            print(f"transfer_package_file={transfer_package_file}")
+            print(f"derived_memory_file={derived_memory_file}")
+            print(f"snapshot_id={snapshot.id}")
+            return 0
+
+        if args.command == "cdp-inject":
+            if args.prompt_file:
+                prompt_file = Path(args.prompt_file)
+                snapshots = load_snapshots(args.snapshot_id, store_path=Path(args.store))
+                _validate_prompt_metadata(prompt_file, args.target_provider, snapshots, Path(args.store))
+                prompt = prompt_file.read_text(encoding="utf-8")
+            else:
+                snapshots = load_snapshots(args.snapshot_id, store_path=Path(args.store))
+                validate_snapshots_are_latest_in_store(snapshots, JsonSnapshotStore(Path(args.store)))
+                prompt = build_prompt_from_snapshots(
+                    args.target_provider,
+                    args.snapshot_id,
+                    store_path=Path(args.store),
+                )
+            result = CdpAutomationConnector(args.endpoint).inject_prompt(args.target_provider, prompt)
+            print(f"provider={result.get('provider_id', args.target_provider)}")
+            print(f"url={result.get('url', '')}")
+            return 0
+
+        if args.command == "verify-pipeline":
+            store = JsonSnapshotStore(Path(args.store))
+            snapshot = store.get(args.snapshot_id)
+            results = []
+            results.extend(verify_environment(chrome_path=args.chrome_path))
+            results.extend(verify_snapshot_artifacts(snapshot))
+            results.extend(verify_snapshot_freshness(snapshot, store))
+            if args.prompt_file:
+                if not args.target_provider:
+                    raise ValueError("--target-provider is required when --prompt-file is provided")
+                try:
+                    _validate_prompt_metadata(Path(args.prompt_file), args.target_provider, [snapshot], Path(args.store))
+                    results.append(
+                        VerificationResult(
+                            name="prompt_metadata",
+                            ok=True,
+                            detail="prompt metadata matches requested snapshot and target",
+                        )
+                    )
+                except ValueError as error:
+                    results.append(VerificationResult(name="prompt_metadata", ok=False, detail=str(error)))
+            for result in results:
+                print(_format_verification_result(result))
+            return 1 if has_blocking_failures(results) else 0
+    except (RuntimeError, ValueError) as error:
+        print(str(error), file=sys.stderr)
+        return 1
+
+    parser.error(f"Unsupported command: {args.command}")
+    return 2
+
+
+def _migrate_fresh(args) -> int:
+    migration_started_at = datetime.now(timezone.utc)
+    migration_started_text = migration_started_at.isoformat()
+    migration_run_id = str(uuid4())
+    question_pack = get_question_pack(args.source_provider, args.question_pack)
+    store_path = Path(args.store)
+    raw_dir = Path(args.raw_dir)
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    timestamp = _filename_timestamp(migration_started_at)
+    raw_file = raw_dir / f"{args.source_provider}_memory_{timestamp}.md"
+    target_providers = args.target_providers or ["chatgpt", "gemini"]
+    pipeline_log = Path(args.pipeline_log) if args.pipeline_log else raw_dir / f"migration_{args.source_provider}_to_{'-'.join(target_providers)}_{timestamp}.jsonl"
+    logger = PipelineEventLogger(log_file=pipeline_log, run_id=migration_run_id)
+    print(f"pipeline_log={pipeline_log}")
+    cdp_connector: CdpAutomationConnector | None = None
+    opencli_transport = OpenCliTransport()
+
+    def log_cdp_progress(event: dict[str, object]) -> None:
+        stage = str(event.get("stage") or "source_question")
+        provider_id = str(event.get("provider_id") or args.source_provider)
+        details = {
+            str(key): value
+            for key, value in event.items()
+            if key not in {"stage", "status", "provider_id"}
+        }
+        logger.emit(
+            stage,
+            str(event.get("status", "")),
+            provider_id=provider_id,
+            message=str(event.get("detail", "")),
+            **details,
+        )
+
+    def get_cdp_connector() -> CdpAutomationConnector:
+        nonlocal cdp_connector
+        if cdp_connector is None:
+            cdp_connector = CdpAutomationConnector(args.endpoint, progress_callback=log_cdp_progress)
+        return cdp_connector
+
+    def opencli_probe() -> TransportAttempt:
+        attempt = opencli_transport.probe()
+        if not attempt.ok:
+            return attempt
+        if opencli_transport.supports_provider(args.source_provider):
+            return attempt
+        return TransportAttempt(
+            name="opencli",
+            ok=False,
+            reason=f"opencli has no ask command for source provider {args.source_provider}; using cdp fallback",
+            details=attempt.details,
+        )
+
+    def cdp_probe() -> TransportAttempt:
+        get_cdp_connector().status()
+        return TransportAttempt(name="cdp", ok=True, reason="cdp debug chrome available")
+
+    try:
+        logger.emit(
+            "initialize",
+            "started",
+            provider_id=args.source_provider,
+            message="Preparing fresh migration pipeline.",
+            source_provider=args.source_provider,
+            target_providers=target_providers,
+            question_pack=args.question_pack,
+            transport_policy=_transport_policy_for(args),
+        )
+        logger.emit(
+            "initialize",
+            "completed",
+            provider_id=args.source_provider,
+            question_pack_version=question_pack.version,
+            expected_question_count=len(question_pack.questions),
+        )
+
+        selected_transport, transport_attempts = _select_migration_transport(
+            args,
+            logger=logger,
+            opencli_probe=opencli_probe,
+            cdp_probe=cdp_probe,
+        )
+
+        collection_report: CollectionReport | None = None
+        collection_started_at = datetime.now(timezone.utc).isoformat()
+        logger.emit("source_collect", "started", provider_id=args.source_provider, transport=selected_transport)
+        if selected_transport == "opencli":
+            responses = opencli_transport.collect_question_pack(args.source_provider, question_pack.questions)
+            collection_report = _collection_report_for(
+                question_pack.questions,
+                responses,
+                getattr(opencli_transport, "last_collection_report", None),
+            )
+            try:
+                validate_complete_responses(question_pack.questions, responses)
+            except ValueError as error:
+                transport_attempts.append(
+                    TransportAttempt(name="opencli", ok=False, reason=f"opencli collection incomplete: {error}")
+                )
+                logger.emit("source_collect", "failed", provider_id=args.source_provider, message=str(error))
+                if args.source_provider == "gemini":
+                    raise RuntimeError(
+                        "Gemini source collection was incomplete via OpenCLI. "
+                        "Refusing fallback because a partial source extraction must not become the migration source. "
+                        f"Reason: {error}"
+                    ) from error
+                get_cdp_connector().status()
+                transport_attempts.append(TransportAttempt(name="cdp", ok=True, reason="cdp fallback after opencli failure"))
+                selected_transport = "cdp"
+                collection_started_at = datetime.now(timezone.utc).isoformat()
+                logger.emit("source_collect", "started", provider_id=args.source_provider, transport=selected_transport)
+                responses = get_cdp_connector().collect_question_pack(args.source_provider, question_pack.questions)
+                collection_report = _collection_report_for(
+                    question_pack.questions,
+                    responses,
+                    getattr(get_cdp_connector(), "last_collection_report", None),
+                )
+                validate_complete_responses(question_pack.questions, responses)
+        else:
+            responses = get_cdp_connector().collect_question_pack(args.source_provider, question_pack.questions)
+            collection_report = _collection_report_for(
+                question_pack.questions,
+                responses,
+                getattr(get_cdp_connector(), "last_collection_report", None),
+            )
+            validate_complete_responses(question_pack.questions, responses)
+        collection_completed_at = datetime.now(timezone.utc).isoformat()
+        logger.emit(
+            "source_collect",
+            "completed",
+            provider_id=args.source_provider,
+            transport=selected_transport,
+            completed_question_count=len(responses),
+            expected_question_count=len(question_pack.questions),
+            extraction_rounds=collection_report.rounds_attempted if collection_report else 1,
+            retry_question_ids=collection_report.retry_question_ids if collection_report else [],
+        )
+
+        logger.emit("artifact_write", "started", provider_id=args.source_provider, raw_file=raw_file)
+        raw_file.write_text(
+            _build_raw_capture_markdown(
+                provider_id=args.source_provider,
+                responses=responses,
+                selected_transport=selected_transport,
+                migration_run_id=migration_run_id,
+                question_pack_id=question_pack.id,
+                question_pack_version=question_pack.version,
+                collection_started_at=collection_started_at,
+                collection_completed_at=collection_completed_at,
+                collection_report=collection_report,
+            ),
+            encoding="utf-8",
+        )
+        snapshot = build_snapshot_from_automation(args.source_provider, question_pack.id, responses)
+        snapshot.metadata["migration_run_id"] = migration_run_id
+        snapshot.metadata["migration_started_at"] = migration_started_text
+        snapshot.metadata["collection_started_at"] = collection_started_at
+        snapshot.metadata["collection_completed_at"] = collection_completed_at
+        snapshot.metadata["raw_file"] = raw_file.as_posix()
+        memory_file = raw_dir / f"{args.source_provider}_exact_answers_{timestamp}.md"
+        memory_file.write_text(snapshot.raw_text, encoding="utf-8")
+        snapshot.metadata["memory_file"] = memory_file.as_posix()
+        transfer_package_file = raw_dir / f"{args.source_provider}_transfer_package_{timestamp}.md"
+        transfer_package_file.write_text(str(snapshot.metadata.get("transfer_package", "")), encoding="utf-8")
+        snapshot.metadata["transfer_package_file"] = transfer_package_file.as_posix()
+        derived_memory_file = raw_dir / f"{args.source_provider}_derived_memory_package_{timestamp}.md"
+        derived_memory_file.write_text(str(snapshot.metadata.get("derived_memory_package", "")), encoding="utf-8")
+        snapshot.metadata["derived_memory_file"] = derived_memory_file.as_posix()
+        snapshot.metadata["question_pack_version"] = question_pack.version
+        snapshot.metadata["expected_question_count"] = len(question_pack.questions)
+        snapshot.metadata["completed_question_count"] = len(responses)
+        snapshot.metadata["extraction_rounds"] = collection_report.rounds_attempted if collection_report else 1
+        snapshot.metadata["retry_question_ids"] = collection_report.retry_question_ids if collection_report else []
+        snapshot.metadata["attempt_count_by_question"] = (
+            collection_report.attempt_count_by_question if collection_report else {}
+        )
+        snapshot.metadata["final_answer_round_by_question"] = (
+            collection_report.final_answer_round_by_question if collection_report else {}
+        )
+        snapshot.metadata["transport"] = selected_transport
+        snapshot.metadata["transport_attempts"] = [attempt.as_metadata() for attempt in transport_attempts]
+        snapshot.metadata["pipeline_log"] = pipeline_log.as_posix()
+        snapshot.tags = [*snapshot.tags, "fresh-migration", selected_transport]
+        logger.emit(
+            "artifact_write",
+            "completed",
+            provider_id=args.source_provider,
+            raw_file=raw_file,
+            memory_file=memory_file,
+            transfer_package_file=transfer_package_file,
+            derived_memory_file=derived_memory_file,
+        )
+
+        logger.emit("source_settings", "started", provider_id=args.source_provider)
+        settings_result = _extract_source_settings_memory(opencli_transport, args.source_provider)
+        print(f"settings_source={args.source_provider}\tok={str(bool(settings_result.get('ok'))).lower()}")
+        if settings_result.get("ok"):
+            _merge_settings_memory(snapshot, settings_result)
+            memory_file.write_text(snapshot.raw_text, encoding="utf-8")
+            transfer_package_file.write_text(str(snapshot.metadata.get("transfer_package", "")), encoding="utf-8")
+            derived_memory_file.write_text(str(snapshot.metadata.get("derived_memory_package", "")), encoding="utf-8")
+        else:
+            _record_settings_memory_status(snapshot, settings_result)
+        raw_text = raw_file.read_text(encoding="utf-8")
+        raw_text = _append_settings_memory_section(raw_text, settings_result)
+        raw_file.write_text(raw_text, encoding="utf-8")
+        logger.emit(
+            "source_settings",
+            "completed" if settings_result.get("ok") else "failed",
+            provider_id=args.source_provider,
+            ok=bool(settings_result.get("ok")),
+            checked_entries=list(settings_result.get("checked_entries") or []),
+            message=str(settings_result.get("message", "")),
+        )
+
+        logger.emit("snapshot_save", "started", provider_id=args.source_provider)
+        JsonSnapshotStore(store_path).save(snapshot)
+        validate_fresh_snapshot_for_run(
+            snapshot,
+            migration_run_id=migration_run_id,
+            migration_started_at=migration_started_at,
+        )
+        validate_snapshots_are_latest_in_store([snapshot], JsonSnapshotStore(store_path))
+        logger.emit("snapshot_save", "completed", provider_id=args.source_provider, snapshot_id=snapshot.id)
+
+        print(f"migration_run_id={migration_run_id}")
+        print(f"migration_started_at={migration_started_text}")
+        for attempt in transport_attempts:
+            print(f"transport={attempt.name}\tok={str(attempt.ok).lower()}\treason={attempt.reason}")
+        print(f"raw_file={raw_file}")
+        print(f"memory_file={memory_file}")
+        print(f"transfer_package_file={transfer_package_file}")
+        print(f"derived_memory_file={derived_memory_file}")
+        print(f"snapshot_id={snapshot.id}")
+
+        target_results = []
+        for target_provider in target_providers:
+            logger.emit("prompt_build", "started", provider_id=target_provider)
+            prompt = build_transfer_prompt(target_provider, [snapshot])
+            prompt_file = raw_dir / f"transfer_{target_provider}_{timestamp}.txt"
+            _write_prompt_file(prompt_file, prompt, target_provider, [snapshot])
+            _validate_prompt_metadata(prompt_file, target_provider, [snapshot], store_path)
+            logger.emit(
+                "prompt_build",
+                "completed",
+                provider_id=target_provider,
+                prompt_file=prompt_file,
+                prompt_metadata_file=_prompt_metadata_path(prompt_file),
+                prompt_chars=len(prompt),
+            )
+
+            logger.emit("target_inject", "started", provider_id=target_provider, transport=selected_transport)
+            result = _inject_target_prompt(
+                selected_transport,
+                target_provider,
+                prompt,
+                opencli_transport=opencli_transport,
+                cdp_connector_factory=get_cdp_connector,
+            )
+            target_ok = bool(result.get("ok"))
+            target_results.append(result)
+            logger.emit(
+                "target_inject",
+                "completed" if target_ok else "failed",
+                provider_id=target_provider,
+                transport=selected_transport,
+                url=result.get("url", ""),
+                message=str(result.get("message", "")),
+            )
+            print(f"prompt_file={prompt_file}")
+            print(f"prompt_metadata_file={_prompt_metadata_path(prompt_file)}")
+            print(
+                f"target={target_provider}\tok={str(target_ok).lower()}\t"
+                f"url={result.get('url', '')}"
+            )
+            if target_provider == "gemini":
+                logger.emit("settings_import", "started", provider_id="gemini")
+                settings_import = _import_target_settings_memory(
+                    "gemini",
+                    build_settings_import_text("gemini", [snapshot]),
+                    opencli_transport=opencli_transport,
+                    cdp_connector_factory=get_cdp_connector,
+                )
+                settings_ok = bool(settings_import.get("ok"))
+                logger.emit(
+                    "settings_import",
+                    "completed" if settings_ok else "failed",
+                    provider_id="gemini",
+                    message=str(settings_import.get("message", "")),
+                )
+                print(
+                    f"settings_target=gemini\tok={str(settings_ok).lower()}\t"
+                    f"message={settings_import.get('message', '')}"
+                )
+
+        ok = all(result.get("ok") for result in target_results)
+        logger.emit("finalize", "completed" if ok else "failed", provider_id=args.source_provider)
+        return 0 if ok else 1
+    except Exception as error:
+        logger.emit("finalize", "failed", provider_id=args.source_provider, message=str(error))
+        raise
+
+
+def _transport_policy_for(args) -> str:
+    if getattr(args, "prefer_opencli", False):
+        return "opencli"
+    if getattr(args, "no_opencli", False):
+        return "cdp"
+    return str(getattr(args, "transport", "cdp"))
+
+
+def _select_migration_transport(
+    args,
+    *,
+    logger: PipelineEventLogger,
+    opencli_probe,
+    cdp_probe,
+) -> tuple[str, list[TransportAttempt]]:
+    policy = _transport_policy_for(args)
+    if policy == "cdp":
+        logger.emit("transport_probe", "started", provider_id=args.source_provider, message="Checking CDP debug Chrome.")
+        try:
+            attempt = cdp_probe()
+        except Exception as error:
+            logger.emit("transport_probe", "failed", provider_id=args.source_provider, message=str(error))
+            raise
+        logger.emit("transport_probe", "completed", provider_id=args.source_provider, transport="cdp")
+        return "cdp", [attempt]
+
+    if policy == "opencli":
+        logger.emit("transport_probe", "started", provider_id=args.source_provider, message="Checking OpenCLI first.")
+        choice = choose_transport(prefer_opencli=True, opencli_probe=opencli_probe, cdp_probe=cdp_probe)
+        for attempt in choice.attempts:
+            logger.emit(
+                "transport_attempt",
+                "completed" if attempt.ok else "failed",
+                provider_id=args.source_provider,
+                transport=attempt.name,
+                message=attempt.reason,
+            )
+        if choice.selected == "manual":
+            raise _manual_transport_error(args.source_provider)
+        logger.emit("transport_probe", "completed", provider_id=args.source_provider, transport=choice.selected)
+        return choice.selected, list(choice.attempts)
+
+    logger.emit("transport_probe", "started", provider_id=args.source_provider, message="Checking CDP first, then OpenCLI.")
+    attempts: list[TransportAttempt] = []
+    try:
+        cdp_attempt = cdp_probe()
+        attempts.append(cdp_attempt)
+        logger.emit("transport_attempt", "completed", provider_id=args.source_provider, transport="cdp", message=cdp_attempt.reason)
+        logger.emit("transport_probe", "completed", provider_id=args.source_provider, transport="cdp")
+        return "cdp", attempts
+    except Exception as error:
+        attempts.append(TransportAttempt(name="cdp", ok=False, reason=str(error)))
+        logger.emit("transport_attempt", "failed", provider_id=args.source_provider, transport="cdp", message=str(error))
+
+    opencli_attempt = opencli_probe()
+    attempts.append(opencli_attempt)
+    logger.emit(
+        "transport_attempt",
+        "completed" if opencli_attempt.ok else "failed",
+        provider_id=args.source_provider,
+        transport="opencli",
+        message=opencli_attempt.reason,
+    )
+    if opencli_attempt.ok:
+        logger.emit("transport_probe", "completed", provider_id=args.source_provider, transport="opencli")
+        return "opencli", attempts
+    raise _manual_transport_error(args.source_provider)
+
+
+def _manual_transport_error(source_provider: str) -> RuntimeError:
+    return RuntimeError(
+        "USER_ACTION_REQUIRED\n"
+        f"Provider: {provider_name(source_provider)}\n"
+        "Page: CDP debug Chrome\n"
+        "What the user must do: start debug Chrome and complete login or provider trust checks.\n"
+        "Why: neither OpenCLI nor CDP can safely operate the provider page.\n"
+        'How to continue: reply "done" after the normal chat input is visible, then rerun migrate-fresh.'
+    )
+
+
+def _inject_target_prompt(
+    selected_transport: str,
+    target_provider: str,
+    prompt: str,
+    *,
+    opencli_transport,
+    cdp_connector_factory,
+) -> dict:
+    if selected_transport == "cdp":
+        return cdp_connector_factory().inject_prompt(target_provider, prompt)
+
+    result = {"ok": False, "provider_id": target_provider, "url": "", "message": "opencli target injection unavailable"}
+    if hasattr(opencli_transport, "inject_prompt"):
+        result = opencli_transport.inject_prompt(target_provider, prompt)
+    if not result.get("ok"):
+        result = cdp_connector_factory().inject_prompt(target_provider, prompt)
+    return result
+
+
+def _import_target_settings_memory(
+    target_provider: str,
+    import_text: str,
+    *,
+    opencli_transport,
+    cdp_connector_factory,
+) -> dict:
+    if target_provider != "gemini":
+        return {
+            "ok": False,
+            "provider_id": target_provider,
+            "message": f"Settings memory import is not implemented for {provider_name(target_provider)}.",
+        }
+
+    cdp_result: dict | None = None
+    try:
+        cdp_importer = getattr(cdp_connector_factory(), "import_settings_memory", None)
+        if cdp_importer is not None:
+            cdp_result = cdp_importer(target_provider, import_text)
+            if isinstance(cdp_result, dict) and cdp_result.get("ok"):
+                return cdp_result
+    except Exception as error:
+        cdp_result = {
+            "ok": False,
+            "provider_id": target_provider,
+            "checked_entries": ["Gemini Import memory", "Paste your info here", "Add memory"],
+            "message": str(error),
+        }
+
+    opencli_importer = getattr(opencli_transport, "inject_saved_memories_via_settings", None)
+    if opencli_importer is None:
+        return cdp_result or {
+            "ok": False,
+            "provider_id": target_provider,
+            "message": "CDP settings import is unavailable and OpenCLI fallback is not available.",
+        }
+
+    try:
+        opencli_result = opencli_importer(target_provider, import_text)
+    except Exception as error:
+        opencli_result = {"ok": False, "provider_id": target_provider, "message": str(error)}
+    if opencli_result.get("ok"):
+        return opencli_result
+    if cdp_result and cdp_result.get("message"):
+        opencli_result["message"] = (
+            f"CDP settings import failed: {cdp_result.get('message')}\n"
+            f"OpenCLI fallback failed: {opencli_result.get('message', '')}"
+        )
+        opencli_result.setdefault("checked_entries", cdp_result.get("checked_entries", []))
+    return opencli_result
+
+
+def _filename_timestamp(value: datetime) -> str:
+    return value.strftime("%Y%m%dT%H%M%SZ")
+
+
+def _print_snapshots(store_path: Path) -> None:
+    snapshots = JsonSnapshotStore(store_path).list()
+    print("created_at\tsource_provider\tsnapshot_id\tcapture_method\ttitle\traw_file\ttags")
+    for snapshot in snapshots:
+        raw_file = str(snapshot.metadata.get("raw_file", ""))
+        tags = ",".join(snapshot.tags)
+        print(
+            f"{snapshot.created_at}\t{snapshot.source_provider}\t{snapshot.id}\t"
+            f"{snapshot.capture_method}\t{snapshot.title}\t{raw_file}\t{tags}"
+        )
+
+
+def _print_memory_records(store_path: Path, *, source_provider: str | None, snapshot_id: str | None) -> None:
+    memory_backend = FullSnapshotMemoryBackend(JsonSnapshotStore(store_path))
+    if snapshot_id:
+        record = memory_backend.get_record(snapshot_id)
+        print("snapshot_id\tsource_provider\tcreated_at\tmigration_run_id\ttransport\ttitle")
+        print(
+            f"{record.snapshot_id}\t{record.source_provider}\t{record.created_at}\t"
+            f"{record.migration_run_id}\t{record.transport}\t{record.title}"
+        )
+        print("artifact\texists\tpath")
+        for artifact in record.artifacts:
+            print(f"{artifact.name}\t{str(artifact.exists).lower()}\t{artifact.path}")
+        print("trace_stage\tat\tdetail")
+        for entry in record.trace:
+            print(f"{entry.stage}\t{entry.at}\t{entry.detail}")
+        return
+
+    records = memory_backend.list_records(source_provider=source_provider)  # type: ignore[arg-type]
+    print("created_at\tsource_provider\tsnapshot_id\tmigration_run_id\ttransport\tpipeline_log\ttitle")
+    for record in records:
+        pipeline_log = ""
+        for artifact in record.artifacts:
+            if artifact.name == "pipeline_log":
+                pipeline_log = artifact.path
+                break
+        print(
+            f"{record.created_at}\t{record.source_provider}\t{record.snapshot_id}\t"
+            f"{record.migration_run_id}\t{record.transport}\t{pipeline_log}\t{record.title}"
+        )
+
+
+def _print_verification_results(results: list[VerificationResult]) -> None:
+    for result in results:
+        print(_format_verification_result(result))
+
+
+def _format_verification_result(result: VerificationResult) -> str:
+    return (
+        f"{result.name}\tok={str(result.ok).lower()}\t"
+        f"required={str(result.required).lower()}\tdetail={result.detail}"
+    )
+
+
+def _write_prompt_file(output_file: Path, prompt: str, target_provider: str, snapshots: list) -> None:
+    output_file.parent.mkdir(parents=True, exist_ok=True)
+    output_file.write_text(prompt, encoding="utf-8")
+    metadata = {
+        "snapshot_ids": [snapshot.id for snapshot in snapshots],
+        "snapshot_created_at": {snapshot.id: snapshot.created_at for snapshot in snapshots},
+        "source_providers": {snapshot.id: snapshot.source_provider for snapshot in snapshots},
+        "target_provider": target_provider,
+        "prompt_file": str(output_file),
+        "prompt_file_created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    _prompt_metadata_path(output_file).write_text(
+        json.dumps(metadata, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+
+
+def _validate_prompt_metadata(
+    prompt_file: Path,
+    target_provider: str,
+    snapshots: list,
+    store_path: Path,
+) -> None:
+    metadata_path = _prompt_metadata_path(prompt_file)
+    if not metadata_path.exists():
+        raise ValueError(f"Prompt metadata file is missing: {metadata_path}")
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    expected_snapshot_ids = [snapshot.id for snapshot in snapshots]
+    if metadata.get("snapshot_ids") != expected_snapshot_ids:
+        raise ValueError("Prompt metadata does not match requested snapshot ids")
+    if metadata.get("target_provider") != target_provider:
+        raise ValueError("Prompt metadata does not match requested target provider")
+    snapshot_created_at = metadata.get("snapshot_created_at")
+    expected_created_at = {snapshot.id: snapshot.created_at for snapshot in snapshots}
+    if snapshot_created_at != expected_created_at:
+        raise ValueError("Prompt metadata does not match requested snapshot timestamps")
+    validate_snapshots_are_latest_in_store(snapshots, JsonSnapshotStore(store_path))
+
+
+def _prompt_metadata_path(prompt_file: Path) -> Path:
+    return prompt_file.with_suffix(prompt_file.suffix + ".meta.json")
+
+
+def _default_exact_answers_path(raw_file: Path) -> Path:
+    return raw_file.with_name(f"{raw_file.stem}_exact_answers.md")
+
+
+def _default_derived_memory_package_path(raw_file: Path) -> Path:
+    return raw_file.with_name(f"{raw_file.stem}_derived_memory_package.md")
+
+
+def _default_transfer_package_path(raw_file: Path) -> Path:
+    return raw_file.with_name(f"{raw_file.stem}_transfer_package.md")
+
+
+def _collection_report_for(questions: list, responses: list, report: CollectionReport | None) -> CollectionReport:
+    return coerce_collection_report(questions, responses, report)
+
+
+def _extract_source_settings_memory(opencli_transport, provider_id: str) -> dict:
+    extractor = getattr(opencli_transport, "extract_saved_memories_from_settings", None)
+    if extractor is None:
+        return _unsupported_source_settings_result(provider_id, "OpenCLI settings extraction is not available.")
+    try:
+        result = extractor(provider_id)
+    except TypeError:
+        result = extractor(provider_id, session_name=None)
+    except Exception as error:
+        return _unsupported_source_settings_result(provider_id, str(error))
+    if not isinstance(result, dict):
+        return _unsupported_source_settings_result(provider_id, "Settings extraction returned an invalid result.")
+    result.setdefault("provider_id", provider_id)
+    result.setdefault("entries", [])
+    result.setdefault("checked_entries", [])
+    result.setdefault("message", "")
+    result.setdefault("source", f"{provider_id}_settings")
+    return result
+
+
+def _unsupported_source_settings_result(provider_id: str, message: str) -> dict:
+    checked_entries = {
+        "gemini": ["Saved info", "Personalization settings"],
+        "claude": ["Profile", "Preferences", "Memory settings"],
+        "deepseek": ["Settings", "Profile", "Memory settings"],
+    }.get(provider_id, ["Settings", "Personalization", "Memory settings"])
+    return {
+        "ok": False,
+        "provider_id": provider_id,
+        "source": f"{provider_id}_settings_unavailable",
+        "checked_entries": checked_entries,
+        "entries": [],
+        "message": message,
+    }
+
+
+def _build_raw_capture_markdown(
+    *,
+    provider_id: str,
+    responses: list,
+    selected_transport: str,
+    migration_run_id: str,
+    question_pack_id: str,
+    question_pack_version: str,
+    collection_started_at: str,
+    collection_completed_at: str,
+    collection_report: CollectionReport | None,
+) -> str:
+    return render_capture_markdown(
+        provider_id=provider_id,
+        provider_name=provider_name(provider_id),
+        transport=selected_transport,
+        migration_run_id=migration_run_id,
+        question_pack_id=question_pack_id,
+        question_pack_version=question_pack_version,
+        responses=responses,
+        collection_started_at=collection_started_at,
+        collection_completed_at=collection_completed_at,
+        extraction_rounds=collection_report.rounds_attempted if collection_report else 1,
+        retry_question_ids=collection_report.retry_question_ids if collection_report else [],
+        attempt_count_by_question=collection_report.attempt_count_by_question if collection_report else None,
+        final_answer_round_by_question=collection_report.final_answer_round_by_question if collection_report else None,
+    )
+
+
+def _merge_settings_memory(snapshot, settings_result: dict) -> None:
+    entries = list(settings_result.get("entries") or [])
+    snapshot.metadata["settings_memory"] = {
+        "ok": True,
+        "source": settings_result.get("source", ""),
+        "checked_entries": list(settings_result.get("checked_entries") or []),
+        "collected_at": settings_result.get("collected_at", ""),
+        "entries": entries,
+    }
+    normalized_memory = snapshot.metadata.setdefault("normalized_memory", {})
+    bucket = list(normalized_memory.get("source_settings_memory") or [])
+    for entry in entries:
+        if entry not in bucket:
+            bucket.append(entry)
+    normalized_memory["source_settings_memory"] = bucket
+    snapshot.metadata["transfer_package"] = build_transfer_package_from_snapshot(snapshot)
+    snapshot.metadata["derived_memory_package"] = build_derived_memory_package_from_snapshot(snapshot)
+    snapshot.summary = _summarize_text(snapshot.raw_text)
+
+
+def _record_settings_memory_status(snapshot, settings_result: dict) -> None:
+    snapshot.metadata["settings_memory"] = {
+        "ok": False,
+        "source": settings_result.get("source", ""),
+        "checked_entries": list(settings_result.get("checked_entries") or []),
+        "collected_at": settings_result.get("collected_at", ""),
+        "entries": [],
+        "message": settings_result.get("message", ""),
+    }
+
+
+def _append_settings_memory_section(raw_text: str, settings_result: dict) -> str:
+    lines = [
+        raw_text.rstrip(),
+        "",
+        "## Source Settings Memory",
+        "",
+        f"Collected at: {settings_result.get('collected_at', '')}",
+        f"Source: {settings_result.get('source', '')}",
+        "Checked entries: " + ", ".join(settings_result.get("checked_entries") or []),
+        f"Result: {'ok' if settings_result.get('ok') else 'unavailable'}",
+        f"Message: {settings_result.get('message', '')}",
+        "",
+    ]
+    lines.extend(f"- {entry}" for entry in settings_result.get("entries") or [])
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _summarize_text(raw_text: str, limit: int = 260) -> str:
+    compact = " ".join(str(raw_text).split())
+    if len(compact) <= limit:
+        return compact
+    return compact[: limit - 3].rstrip() + "..."
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

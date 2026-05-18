@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+runtime/
+data/memory_store.json
+data/*.bak
+!data/.gitkeep
+
+*.log
+*.pid

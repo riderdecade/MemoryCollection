@@ -1,0 +1,17 @@
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+Set-Location $Root
+
+$RuntimeDir = Join-Path $Root "runtime"
+$SetupScript = Join-Path $Root "scripts\setup_env.ps1"
+
+if (-not (Test-Path $RuntimeDir)) {
+    New-Item -ItemType Directory -Path $RuntimeDir | Out-Null
+}
+
+$VenvPython = & $SetupScript
+
+Write-Host "Starting MemoryCollector at http://127.0.0.1:8766"
+& $VenvPython -m uvicorn memorycollector.app:app --host 127.0.0.1 --port 8766 --reload

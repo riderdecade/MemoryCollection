@@ -1,0 +1,125 @@
+from pathlib import Path
+
+from memorycollector.models import MemorySnapshot
+from memorycollector.storage import JsonSnapshotStore
+from memorycollector.verification import verify_environment, verify_snapshot_artifacts, verify_snapshot_freshness
+
+
+def _snapshot(tmp_path: Path) -> MemorySnapshot:
+    memory_file = tmp_path / "chatgpt_exact_answers.md"
+    memory_file.write_text(
+        "# Exact Extracted Answers\n\n### Exact Model Answer\n\nActual assistant reply.\n",
+        encoding="utf-8",
+    )
+    transfer_file = tmp_path / "chatgpt_transfer_package.md"
+    transfer_file.write_text(
+        "# Transfer Package\n\n## Dialogue-Derived Answers\n\n### stable_preferences\n\nActual assistant reply.\n",
+        encoding="utf-8",
+    )
+    return MemorySnapshot(
+        id="snap-1",
+        source_provider="chatgpt",
+        capture_method="web_automation",
+        title="ChatGPT automated memory sweep",
+        raw_text="raw",
+        summary="raw",
+        tags=["automation"],
+        created_at="2026-05-18T08:00:00+00:00",
+        metadata={
+            "memory_file": str(memory_file),
+            "transfer_package_file": str(transfer_file),
+        },
+    )
+
+
+def test_verify_environment_reports_missing_opencli_and_chrome_path():
+    results = verify_environment(
+        chrome_path=r"D:\missing\chrome.exe",
+        binary_finder=lambda _: None,
+    )
+
+    by_name = {result.name: result for result in results}
+    assert by_name["opencli"].ok is False
+    assert by_name["chrome"].ok is False
+
+
+def test_verify_snapshot_artifacts_accepts_clean_exact_answers_and_transfer_package(tmp_path):
+    snapshot = _snapshot(tmp_path)
+
+    results = verify_snapshot_artifacts(snapshot)
+
+    assert all(result.ok for result in results)
+
+
+def test_verify_snapshot_artifacts_skips_missing_optional_artifact_metadata():
+    snapshot = MemorySnapshot(
+        id="snap-manual",
+        source_provider="chatgpt",
+        capture_method="manual_paste",
+        title="Manual memory snapshot",
+        raw_text="Manual capture text.",
+        summary="Manual capture text.",
+        tags=[],
+        created_at="2026-05-18T08:00:00+00:00",
+        metadata={},
+    )
+
+    results = verify_snapshot_artifacts(snapshot)
+
+    assert results == []
+
+
+def test_verify_snapshot_artifacts_rejects_ui_noise_in_exact_answers(tmp_path):
+    snapshot = _snapshot(tmp_path)
+    Path(snapshot.metadata["memory_file"]).write_text(
+        "# Exact Extracted Answers\n\n### Exact Model Answer\n\nwindow.__oai noisy echo\n",
+        encoding="utf-8",
+    )
+
+    results = verify_snapshot_artifacts(snapshot)
+
+    by_name = {result.name: result for result in results}
+    assert by_name["exact_answers_noise"].ok is False
+
+
+def test_verify_snapshot_artifacts_rejects_meta_non_answer_in_exact_answers(tmp_path):
+    snapshot = _snapshot(tmp_path)
+    Path(snapshot.metadata["memory_file"]).write_text(
+        "# Exact Extracted Answers\n\n### Exact Model Answer\n\n必要更正：这条消息没有包含具体问题本体。\n",
+        encoding="utf-8",
+    )
+
+    results = verify_snapshot_artifacts(snapshot)
+
+    by_name = {result.name: result for result in results}
+    assert by_name["exact_answers_noise"].ok is False
+
+
+def test_verify_snapshot_artifacts_rejects_no_response_placeholder_in_exact_answers(tmp_path):
+    snapshot = _snapshot(tmp_path)
+    Path(snapshot.metadata["memory_file"]).write_text(
+        "# Exact Extracted Answers\n\n### Exact Model Answer\n\n💬 [NO RESPONSE] No Gemini response within 60s.\n",
+        encoding="utf-8",
+    )
+
+    results = verify_snapshot_artifacts(snapshot)
+
+    by_name = {result.name: result for result in results}
+    assert by_name["exact_answers_noise"].ok is False
+
+
+def test_verify_snapshot_freshness_rejects_stale_snapshot(tmp_path):
+    store = JsonSnapshotStore(tmp_path / "memory_store.json")
+    older = _snapshot(tmp_path)
+    newer = older.model_copy(
+        update={
+            "id": "snap-2",
+            "created_at": "2026-05-18T09:00:00+00:00",
+        }
+    )
+    store.save(older)
+    store.save(newer)
+
+    results = verify_snapshot_freshness(older, store)
+
+    assert results[0].ok is False

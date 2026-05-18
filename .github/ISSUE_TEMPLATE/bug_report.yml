@@ -1,0 +1,71 @@
+name: Bug report
+description: Report a reproducible MemoryCollector problem using redacted or synthetic data.
+title: "Bug: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Do not paste real memory contents, credentials, cookies, tokens, screenshots with private account details, or raw runtime artifacts.
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: main, v0.1.0, or commit SHA
+    validations:
+      required: true
+  - type: dropdown
+    id: transport
+    attributes:
+      label: Transport
+      options:
+        - cdp
+        - opencli
+        - manual
+        - api
+        - other
+    validations:
+      required: true
+  - type: input
+    id: providers
+    attributes:
+      label: Providers
+      placeholder: source=gemini, targets=chatgpt,deepseek
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      description: Use synthetic or redacted data only.
+      placeholder: |
+        1. Start debug Chrome
+        2. Run ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include redacted status messages or pipeline event shapes only.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: Windows version, Python version, Chrome version, MemoryCollector command
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I removed real memory contents, credentials, cookies, tokens, screenshots with private account details, and raw runtime artifacts.
+          required: true

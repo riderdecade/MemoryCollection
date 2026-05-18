@@ -1,0 +1,1662 @@
+import json
+from pathlib import Path
+
+from memorycollector.cli import main
+from memorycollector.models import MemorySnapshot
+from memorycollector.storage import JsonSnapshotStore
+from memorycollector.transports import TransportAttempt
+from memorycollector.verification import VerificationResult
+
+
+def _save_snapshot(store_path, snapshot_id: str = "snap-1") -> MemorySnapshot:
+    snapshot = MemorySnapshot(
+        id=snapshot_id,
+        source_provider="deepseek",
+        capture_method="web_automation",
+        title="DeepSeek automated memory sweep",
+        raw_text="User prefers concise technical communication.",
+        summary="User prefers concise technical communication.",
+        tags=["automation", "deepseek"],
+        created_at="2026-05-13T10:30:00+00:00",
+        metadata={
+            "transfer_package": (
+                "# Transfer Package\n\n"
+                "## Dialogue-Derived Answers\n\n"
+                "### stable_preferences\n\n"
+                "Prefers concise technical communication.\n"
+            ),
+            "normalized_memory": {
+                "stable_preferences": ["Prefers concise technical communication."],
+            }
+        },
+    )
+    JsonSnapshotStore(store_path).save(snapshot)
+    return snapshot
+
+
+def _completed_responses(questions: list, answer_prefix: str = "Complete memory answer") -> list:
+    return [
+        type("Resp", (), {
+            "question_id": question.id,
+            "question_text": question.text,
+            "answer_text": f"{answer_prefix}: {question.id}",
+            "status": "completed",
+            "error": None,
+        })()
+        for question in questions
+    ]
+
+
+def test_cli_snapshots_lists_timestamped_store_entries(tmp_path, capsys):
+    store_path = tmp_path / "memory_store.json"
+    snapshot = _save_snapshot(store_path)
+    snapshot.metadata["raw_file"] = "runtime/agent_runs/deepseek_memory.md"
+    JsonSnapshotStore(store_path).save(snapshot)
+
+    exit_code = main(["snapshots", "--store", str(store_path)])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "created_at" in captured.out
+    assert "source_provider" in captured.out
+    assert "2026-05-13T10:30:00+00:00" in captured.out
+    assert "deepseek" in captured.out
+    assert "snap-1" in captured.out
+    assert "runtime/agent_runs/deepseek_memory.md" in captured.out
+
+
+def test_cli_providers_lists_deepseek_and_chatgpt(capsys):
+    exit_code = main(["providers"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "deepseek" in captured.out
+    assert "chatgpt" in captured.out
+
+
+def test_cli_question_packs_lists_deepseek_pack(capsys):
+    exit_code = main(["question-packs"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "deepseek" in captured.out
+    assert "full_memory" in captured.out
+
+
+def test_cli_open_browser_uses_browser_connector(capsys, monkeypatch):
+    opened: dict[str, str] = {}
+
+    class FakeWebAutomationConnector:
+        def __init__(self, profile_dir):
+            opened["profile_dir"] = str(profile_dir)
+
+        def open_provider(self, provider_id: str) -> dict:
+            opened["provider_id"] = provider_id
+            return {"ok": True, "provider_id": provider_id, "message": "opened"}
+
+    monkeypatch.setattr("memorycollector.cli.WebAutomationConnector", FakeWebAutomationConnector)
+
+    exit_code = main(["open-browser", "--provider", "deepseek"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert opened["provider_id"] == "deepseek"
+    assert "opened" in captured.out
+
+
+def test_cli_collect_saves_snapshot_from_browser_connector(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+
+    class FakeWebAutomationConnector:
+        def __init__(self, profile_dir):
+            self.profile_dir = profile_dir
+
+        def collect_question_pack(self, provider_id: str, questions: list) -> list:
+            return _completed_responses(questions, "Building a cross-host memory migration demo")
+
+    monkeypatch.setattr("memorycollector.cli.WebAutomationConnector", FakeWebAutomationConnector)
+
+    exit_code = main(
+        [
+            "collect",
+            "--store",
+            str(store_path),
+            "--provider",
+            "deepseek",
+            "--question-pack",
+            "full_memory",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    snapshots = JsonSnapshotStore(store_path).list()
+    assert exit_code == 0
+    assert len(snapshots) == 1
+    assert snapshots[0].source_provider == "deepseek"
+    assert "snapshot_id=" in captured.out
+
+
+def test_cli_collect_surfaces_login_guidance(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+
+    class FakeWebAutomationConnector:
+        def __init__(self, profile_dir):
+            self.profile_dir = profile_dir
+
+        def collect_question_pack(self, provider_id: str, questions: list) -> list:
+            first_question = questions[0]
+            return [
+                type("Resp", (), {
+                    "question_id": first_question.id,
+                    "question_text": first_question.text,
+                    "answer_text": "",
+                    "status": "failed",
+                    "error": "Could not find a visible chat input. Log in first, then retry.",
+                })(),
+            ]
+
+    monkeypatch.setattr("memorycollector.cli.WebAutomationConnector", FakeWebAutomationConnector)
+
+    exit_code = main(
+        [
+            "collect",
+            "--store",
+            str(store_path),
+            "--provider",
+            "deepseek",
+            "--question-pack",
+            "full_memory",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "Log in to DeepSeek in the opened browser" in captured.err
+
+
+def test_cli_build_prompt_prints_continuity_message(tmp_path, capsys):
+    store_path = tmp_path / "memory_store.json"
+    _save_snapshot(store_path)
+
+    exit_code = main(
+        [
+            "build-prompt",
+            "--store",
+            str(store_path),
+            "--snapshot-id",
+            "snap-1",
+            "--target-provider",
+            "chatgpt",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "Target provider: ChatGPT" in captured.out
+    assert "Derived transfer package:" in captured.out
+    assert "Prefers concise technical communication." in captured.out
+
+
+def test_cli_build_prompt_can_write_utf8_output_file(tmp_path, capsys):
+    store_path = tmp_path / "memory_store.json"
+    output_file = tmp_path / "handoff.txt"
+    snapshot = _save_snapshot(store_path)
+
+    exit_code = main(
+        [
+            "build-prompt",
+            "--store",
+            str(store_path),
+            "--snapshot-id",
+            snapshot.id,
+            "--target-provider",
+            "chatgpt",
+            "--output-file",
+            str(output_file),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "prompt_file=" in captured.out
+    assert output_file.read_text(encoding="utf-8").startswith(
+        "You are continuing work with me using a memory package"
+    )
+    metadata = json.loads(output_file.with_suffix(output_file.suffix + ".meta.json").read_text(encoding="utf-8"))
+    assert metadata["snapshot_ids"] == [snapshot.id]
+    assert metadata["snapshot_created_at"] == {snapshot.id: snapshot.created_at}
+    assert metadata["target_provider"] == "chatgpt"
+
+
+def test_cli_doctor_treats_opencli_as_optional(tmp_path, capsys, monkeypatch):
+    def fake_environment(*, chrome_path):
+        return [
+            VerificationResult("python", True, "python=3.13.5"),
+            VerificationResult("opencli", False, "opencli not found in PATH", required=False),
+            VerificationResult("chrome", True, str(chrome_path)),
+        ]
+
+    monkeypatch.setattr("memorycollector.cli.verify_environment", fake_environment)
+    monkeypatch.setattr(
+        "memorycollector.cli.verify_runtime_paths",
+        lambda *, store_path, raw_dir: [VerificationResult("runtime_paths", True, "paths writable")],
+    )
+
+    exit_code = main(
+        [
+            "doctor",
+            "--store",
+            str(tmp_path / "data" / "memory_store.json"),
+            "--raw-dir",
+            str(tmp_path / "runtime" / "agent_runs"),
+            "--chrome-path",
+            str(tmp_path / "chrome.exe"),
+            "--skip-cdp",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "opencli\tok=false\trequired=false" in captured.out
+
+
+def test_cli_memory_records_lists_traceable_snapshots(tmp_path, capsys):
+    store_path = tmp_path / "memory_store.json"
+    snapshot = _save_snapshot(store_path, snapshot_id="traceable")
+    snapshot.metadata.update(
+        {
+            "migration_run_id": "run-1",
+            "transport": "cdp",
+            "pipeline_log": "runtime/agent_runs/migration.jsonl",
+        }
+    )
+    JsonSnapshotStore(store_path).save(snapshot)
+
+    exit_code = main(["memory-records", "--store", str(store_path)])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "snapshot_id" in captured.out
+    assert "traceable" in captured.out
+    assert "run-1" in captured.out
+    assert "runtime/agent_runs/migration.jsonl" in captured.out
+
+
+def test_cli_inject_uses_browser_connector(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+    _save_snapshot(store_path)
+    injected: dict[str, str] = {}
+
+    class FakeWebAutomationConnector:
+        def __init__(self, profile_dir):
+            injected["profile_dir"] = str(profile_dir)
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            injected["provider_id"] = provider_id
+            injected["prompt"] = prompt
+            return {"ok": True, "provider_id": provider_id, "message": "injected"}
+
+    monkeypatch.setattr("memorycollector.cli.WebAutomationConnector", FakeWebAutomationConnector)
+
+    exit_code = main(
+        [
+            "inject",
+            "--store",
+            str(store_path),
+            "--snapshot-id",
+            "snap-1",
+            "--target-provider",
+            "chatgpt",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert injected["provider_id"] == "chatgpt"
+    assert "Derived transfer package:" in injected["prompt"]
+    assert "injected" in captured.out
+
+
+def test_cli_verify_pipeline_reports_artifact_and_freshness_status(tmp_path, capsys):
+    store_path = tmp_path / "memory_store.json"
+    snapshot = _save_snapshot(store_path)
+    memory_file = tmp_path / "memory.md"
+    memory_file.write_text(
+        "# Exact Extracted Answers\n\n### Exact Model Answer\n\nActual assistant reply.\n",
+        encoding="utf-8",
+    )
+    transfer_file = tmp_path / "transfer.md"
+    transfer_file.write_text(
+        "# Transfer Package\n\n## Dialogue-Derived Answers\n\n### stable_preferences\n\nActual assistant reply.\n",
+        encoding="utf-8",
+    )
+    snapshot.metadata["memory_file"] = str(memory_file)
+    snapshot.metadata["transfer_package_file"] = str(transfer_file)
+    JsonSnapshotStore(store_path).save(snapshot)
+
+    exit_code = main(
+        [
+            "verify-pipeline",
+            "--store",
+            str(store_path),
+            "--snapshot-id",
+            snapshot.id,
+            "--chrome-path",
+            str(tmp_path / "missing_chrome.exe"),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "exact_answers_structure\tok=true" in captured.out
+    assert "transfer_package_structure\tok=true" in captured.out
+    assert "snapshot_freshness\tok=true" in captured.out
+
+
+def test_cli_verify_pipeline_validates_prompt_metadata_when_requested(tmp_path, capsys):
+    store_path = tmp_path / "memory_store.json"
+    snapshot = _save_snapshot(store_path)
+    memory_file = tmp_path / "memory.md"
+    memory_file.write_text(
+        "# Exact Extracted Answers\n\n### Exact Model Answer\n\nActual assistant reply.\n",
+        encoding="utf-8",
+    )
+    transfer_file = tmp_path / "transfer.md"
+    transfer_file.write_text(
+        "# Transfer Package\n\n## Dialogue-Derived Answers\n\n### stable_preferences\n\nActual assistant reply.\n",
+        encoding="utf-8",
+    )
+    prompt_file = tmp_path / "handoff.txt"
+    prompt_file.write_text("prompt body", encoding="utf-8")
+    prompt_file.with_suffix(".txt.meta.json").write_text(
+        json.dumps(
+            {
+                "snapshot_ids": [snapshot.id],
+                "snapshot_created_at": {snapshot.id: snapshot.created_at},
+                "source_providers": {snapshot.id: snapshot.source_provider},
+                "target_provider": "chatgpt",
+                "prompt_file": str(prompt_file),
+                "prompt_file_created_at": "2026-05-13T10:31:00+00:00",
+            }
+        ),
+        encoding="utf-8",
+    )
+    snapshot.metadata["memory_file"] = str(memory_file)
+    snapshot.metadata["transfer_package_file"] = str(transfer_file)
+    JsonSnapshotStore(store_path).save(snapshot)
+
+    exit_code = main(
+        [
+            "verify-pipeline",
+            "--store",
+            str(store_path),
+            "--snapshot-id",
+            snapshot.id,
+            "--target-provider",
+            "chatgpt",
+            "--prompt-file",
+            str(prompt_file),
+            "--chrome-path",
+            str(tmp_path / "missing_chrome.exe"),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "prompt_metadata\tok=true" in captured.out
+
+
+def test_cli_migrate_collects_deepseek_and_injects_chatgpt_and_gemini(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+    calls = {"collected": None, "injected": []}
+
+    class FakeWebAutomationConnector:
+        def __init__(self, profile_dir):
+            self.profile_dir = profile_dir
+
+        def collect_question_pack(self, provider_id: str, questions: list) -> list:
+            calls["collected"] = provider_id
+            return _completed_responses(
+                questions,
+                "DeepSeek remembers that the user wants cross-provider memory migration",
+            )
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            calls["injected"].append((provider_id, prompt))
+            return {"ok": True, "provider_id": provider_id, "message": f"injected {provider_id}"}
+
+    monkeypatch.setattr("memorycollector.cli.WebAutomationConnector", FakeWebAutomationConnector)
+
+    exit_code = main(
+        [
+            "migrate",
+            "--store",
+            str(store_path),
+            "--source-provider",
+            "deepseek",
+            "--target-provider",
+            "chatgpt",
+            "--target-provider",
+            "gemini",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    snapshots = JsonSnapshotStore(store_path).list()
+    assert exit_code == 0
+    assert calls["collected"] == "deepseek"
+    assert [provider_id for provider_id, _ in calls["injected"]] == ["chatgpt", "gemini"]
+    assert len(snapshots) == 1
+    assert snapshots[0].source_provider == "deepseek"
+    assert "snapshot_id=" in captured.out
+    assert "target=chatgpt\tok=true" in captured.out
+    assert "target=gemini\tok=true" in captured.out
+
+
+def test_cli_cdp_status_uses_cdp_connector(capsys, monkeypatch):
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str, progress_callback=None):
+            self.endpoint = endpoint
+            self.progress_callback = progress_callback
+
+        def status(self) -> dict:
+            return {
+                "ok": True,
+                "endpoint": self.endpoint,
+                "browser": "Chrome/1",
+                "pages": [{"title": "ChatGPT", "url": "https://chatgpt.com/"}],
+            }
+
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(["cdp-status", "--endpoint", "http://127.0.0.1:9222"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "endpoint=http://127.0.0.1:9222" in captured.out
+    assert "page\tChatGPT\thttps://chatgpt.com/" in captured.out
+
+
+def test_cli_cdp_open_uses_cdp_connector(capsys, monkeypatch):
+    opened: dict[str, str] = {}
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str):
+            opened["endpoint"] = endpoint
+
+        def open_provider(self, provider_id: str) -> dict:
+            opened["provider_id"] = provider_id
+            return {"ok": True, "provider_id": provider_id, "url": "https://gemini.google.com/app"}
+
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(["cdp-open", "--provider", "gemini"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert opened == {"endpoint": "http://127.0.0.1:9222", "provider_id": "gemini"}
+    assert "url=https://gemini.google.com/app" in captured.out
+
+
+def test_cli_cdp_inject_uses_built_prompt_and_cdp_connector(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+    _save_snapshot(store_path)
+    injected: dict[str, str] = {}
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str):
+            injected["endpoint"] = endpoint
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            injected["provider_id"] = provider_id
+            injected["prompt"] = prompt
+            return {"ok": True, "provider_id": provider_id, "url": "https://chatgpt.com/c/test"}
+
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(
+        [
+            "cdp-inject",
+            "--store",
+            str(store_path),
+            "--snapshot-id",
+            "snap-1",
+            "--target-provider",
+            "chatgpt",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert injected["endpoint"] == "http://127.0.0.1:9222"
+    assert injected["provider_id"] == "chatgpt"
+    assert "Target provider: ChatGPT" in injected["prompt"]
+    assert "url=https://chatgpt.com/c/test" in captured.out
+
+
+def test_cli_cdp_inject_rejects_prompt_file_with_mismatched_metadata(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+    _save_snapshot(store_path, snapshot_id="fresh-snap")
+    prompt_file = tmp_path / "transfer_gemini.txt"
+    prompt_file.write_text("stale prompt", encoding="utf-8")
+    prompt_file.with_suffix(prompt_file.suffix + ".meta.json").write_text(
+        json.dumps(
+            {
+                "snapshot_ids": ["old-snap"],
+                "snapshot_created_at": {"old-snap": "2026-05-13T09:00:00+00:00"},
+                "target_provider": "gemini",
+                "prompt_file": str(prompt_file),
+                "prompt_file_created_at": "2026-05-13T09:05:00+00:00",
+            }
+        ),
+        encoding="utf-8",
+    )
+    injected = {"called": False}
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str, progress_callback=None):
+            self.endpoint = endpoint
+            self.progress_callback = progress_callback
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            injected["called"] = True
+            return {"ok": True, "provider_id": provider_id, "url": "https://gemini.google.com/app/test"}
+
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(
+        [
+            "cdp-inject",
+            "--store",
+            str(store_path),
+            "--snapshot-id",
+            "fresh-snap",
+            "--target-provider",
+            "gemini",
+            "--prompt-file",
+            str(prompt_file),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert injected["called"] is False
+    assert "Prompt metadata does not match requested snapshot ids" in captured.err
+
+
+def test_cli_cdp_inject_rejects_prompt_file_when_newer_snapshot_exists(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+    older = _save_snapshot(store_path, snapshot_id="snap-old")
+    newer = older.model_copy(update={"id": "snap-new", "created_at": "2026-05-13T10:35:00+00:00"})
+    JsonSnapshotStore(store_path).save(newer)
+    prompt_file = tmp_path / "transfer_gemini.txt"
+    prompt_file.write_text("fresh enough prompt", encoding="utf-8")
+    prompt_file.with_suffix(prompt_file.suffix + ".meta.json").write_text(
+        json.dumps(
+            {
+                "snapshot_ids": ["snap-old"],
+                "snapshot_created_at": {"snap-old": older.created_at},
+                "source_providers": {"snap-old": older.source_provider},
+                "target_provider": "gemini",
+                "prompt_file": str(prompt_file),
+                "prompt_file_created_at": "2026-05-13T10:31:00+00:00",
+            }
+        ),
+        encoding="utf-8",
+    )
+    injected = {"called": False}
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str, progress_callback=None):
+            self.endpoint = endpoint
+            self.progress_callback = progress_callback
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            injected["called"] = True
+            return {"ok": True, "provider_id": provider_id, "url": "https://gemini.google.com/app/test"}
+
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(
+        [
+            "cdp-inject",
+            "--store",
+            str(store_path),
+            "--snapshot-id",
+            "snap-old",
+            "--target-provider",
+            "gemini",
+            "--prompt-file",
+            str(prompt_file),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert injected["called"] is False
+    assert "Newer snapshot exists for source provider deepseek" in captured.err
+
+
+def test_cli_cdp_collect_saves_agent_memory_from_cdp(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+    raw_file = tmp_path / "gemini_memory.md"
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str, progress_callback=None):
+            self.endpoint = endpoint
+            self.progress_callback = progress_callback
+
+        def collect_question_pack(self, provider_id: str, questions: list) -> list:
+            return _completed_responses(questions, "User prefers direct, factual engineering communication")
+
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(
+        [
+            "cdp-collect",
+            "--store",
+            str(store_path),
+            "--provider",
+            "gemini",
+            "--raw-file",
+            str(raw_file),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    snapshots = JsonSnapshotStore(store_path).list()
+    assert exit_code == 0
+    assert raw_file.read_text(encoding="utf-8").startswith("# Gemini Memory Capture")
+    assert len(snapshots) == 1
+    assert snapshots[0].source_provider == "gemini"
+    assert "snapshot_id=" in captured.out
+
+
+def test_cli_cdp_collect_rejects_incomplete_question_pack(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+    raw_file = tmp_path / "chatgpt_memory.md"
+    failed_question_id = ""
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str, progress_callback=None):
+            self.endpoint = endpoint
+            self.progress_callback = progress_callback
+
+        def collect_question_pack(self, provider_id: str, questions: list) -> list:
+            nonlocal failed_question_id
+            first_question, second_question = questions[0], questions[1]
+            failed_question_id = second_question.id
+            return [
+                type("Resp", (), {
+                    "question_id": first_question.id,
+                    "question_text": first_question.text,
+                    "answer_text": "User prefers direct, factual engineering communication.",
+                    "status": "completed",
+                    "error": None,
+                })(),
+                type("Resp", (), {
+                    "question_id": second_question.id,
+                    "question_text": second_question.text,
+                    "answer_text": "",
+                    "status": "failed",
+                    "error": "model was still responding",
+                })(),
+            ]
+
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(
+        [
+            "cdp-collect",
+            "--store",
+            str(store_path),
+            "--provider",
+            "chatgpt",
+            "--raw-file",
+            str(raw_file),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert raw_file.exists()
+    assert JsonSnapshotStore(store_path).list() == []
+    assert "snapshot_id=" not in captured.out
+    assert "Memory extraction incomplete" in captured.err
+    assert failed_question_id in captured.err
+
+
+def test_cli_cdp_collect_rejects_completed_no_response_placeholders(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+    raw_file = tmp_path / "gemini_raw.md"
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str, progress_callback=None):
+            self.endpoint = endpoint
+            self.progress_callback = progress_callback
+
+        def collect_question_pack(self, provider_id: str, questions: list) -> list:
+            return [
+                type(
+                    "Resp",
+                    (),
+                    {
+                        "question_id": question.id,
+                        "question_text": question.text,
+                        "answer_text": "💬 [NO RESPONSE] No Gemini response within 60s.",
+                        "status": "completed",
+                        "error": None,
+                    },
+                )()
+                for question in questions
+            ]
+
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(
+        [
+            "cdp-collect",
+            "--store",
+            str(store_path),
+            "--provider",
+            "gemini",
+            "--raw-file",
+            str(raw_file),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert raw_file.exists()
+    assert JsonSnapshotStore(store_path).list() == []
+    assert "snapshot_id=" not in captured.out
+    assert "Memory extraction incomplete" in captured.err
+    assert "low_quality=" in captured.err
+
+
+def test_cli_agent_task_prints_trusted_browser_instructions(capsys):
+    exit_code = main(
+        [
+            "agent-task",
+            "--source-provider",
+            "gemini",
+            "--target-provider",
+            "chatgpt",
+            "--target-provider",
+            "deepseek",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "cdp-status" in captured.out
+    assert "cdp-collect" in captured.out
+    assert "cdp-inject" in captured.out
+    assert "USER_ACTION_REQUIRED" in captured.out
+    assert "already-opened, trusted browser" in captured.out
+    assert "Do not launch MemoryCollector's Playwright browser" in captured.out
+    assert "python -m memorycollector.cli save-capture" in captured.out
+    assert "python -m memorycollector.cli build-prompt" in captured.out
+    assert "complete extraction" in captured.out
+    assert "python -m memorycollector.cli snapshots" in captured.out
+    assert "prompt metadata" in captured.out
+    assert "CDP-first" in captured.out
+    assert "pipeline_log" in captured.out
+    assert "migrate-fresh" in captured.out
+    assert "save durable memory" in captured.out
+
+
+def test_cli_save_capture_stores_agent_collected_memory(tmp_path, capsys):
+    store_path = tmp_path / "memory_store.json"
+    raw_file = tmp_path / "chatgpt-memory.md"
+    raw_file.write_text("## Question 1\nThe user wants skill-first memory migration.", encoding="utf-8")
+
+    exit_code = main(
+        [
+            "save-capture",
+            "--store",
+            str(store_path),
+            "--source-provider",
+            "chatgpt",
+            "--raw-file",
+            str(raw_file),
+            "--tag",
+            "agent-assisted",
+            "--tag",
+            "trusted-browser",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    snapshots = JsonSnapshotStore(store_path).list()
+    assert exit_code == 0
+    assert len(snapshots) == 1
+    assert snapshots[0].source_provider == "chatgpt"
+    assert snapshots[0].capture_method == "manual_paste"
+    assert snapshots[0].raw_text == "## Question 1\nThe user wants skill-first memory migration."
+    assert snapshots[0].tags == ["agent-assisted", "trusted-browser"]
+    assert snapshots[0].metadata["raw_file"] == str(raw_file)
+    assert "snapshot_id=" in captured.out
+
+
+def test_cli_migrate_fresh_collects_current_snapshot_and_injects_targets(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+    raw_dir = tmp_path / "agent_runs"
+    calls = {"collected": None, "injected": []}
+
+    class FakeOpenCliTransport:
+        def probe(self):
+            return TransportAttempt(name="opencli", ok=False, reason="no provider command")
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            return {"ok": False, "provider_id": provider_id, "url": "", "message": "opencli unavailable"}
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str, progress_callback=None):
+            self.endpoint = endpoint
+            self.progress_callback = progress_callback
+
+        def status(self) -> dict:
+            return {"ok": True, "endpoint": self.endpoint, "browser": "Chrome/1", "pages": []}
+
+        def collect_question_pack(self, provider_id: str, questions: list) -> list:
+            calls["collected"] = provider_id
+            return _completed_responses(questions, "Fresh migration memory answer")
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            calls["injected"].append((provider_id, prompt))
+            return {"ok": True, "provider_id": provider_id, "url": f"https://{provider_id}.test/new-chat"}
+
+    monkeypatch.setattr("memorycollector.cli.OpenCliTransport", FakeOpenCliTransport)
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(
+        [
+            "migrate-fresh",
+            "--store",
+            str(store_path),
+            "--source-provider",
+            "gemini",
+            "--target-provider",
+            "chatgpt",
+            "--target-provider",
+            "deepseek",
+            "--raw-dir",
+            str(raw_dir),
+            "--prefer-opencli",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    snapshots = JsonSnapshotStore(store_path).list()
+    assert exit_code == 0
+    assert calls["collected"] == "gemini"
+    assert [provider_id for provider_id, _ in calls["injected"]] == ["chatgpt", "deepseek"]
+    assert len(snapshots) == 1
+    snapshot = snapshots[0]
+    assert snapshot.source_provider == "gemini"
+    assert snapshot.metadata["migration_run_id"]
+    assert snapshot.metadata["transport"] == "cdp"
+    assert snapshot.metadata["question_pack_version"] == "2026-05-18.memory-extraction-v5"
+    assert snapshot.metadata["transport_attempts"][0]["name"] == "opencli"
+    assert snapshot.metadata["transport_attempts"][0]["ok"] is False
+    raw_file = raw_dir / snapshot.metadata["raw_file"].split("/")[-1]
+    memory_file = raw_dir / snapshot.metadata["memory_file"].split("/")[-1]
+    transfer_package_file = raw_dir / snapshot.metadata["transfer_package_file"].split("/")[-1]
+    derived_memory_file = raw_dir / snapshot.metadata["derived_memory_file"].split("/")[-1]
+    assert raw_file.exists()
+    assert memory_file.exists()
+    assert transfer_package_file.exists()
+    assert derived_memory_file.exists()
+    raw_text = raw_file.read_text(encoding="utf-8")
+    memory_text = memory_file.read_text(encoding="utf-8")
+    transfer_package_text = transfer_package_file.read_text(encoding="utf-8")
+    derived_memory_text = derived_memory_file.read_text(encoding="utf-8")
+    assert "Migration run id:" in raw_text
+    assert "Fresh migration memory answer" in raw_text
+    assert memory_text.startswith("# Exact Extracted Answers")
+    assert "### Exact Model Answer" in memory_text
+    assert transfer_package_text.startswith("# Transfer Package")
+    assert derived_memory_text.startswith("# Derived Memory Package")
+    assert "Collected at:" in memory_text
+    assert "璇" not in raw_text
+    assert "migration_run_id=" in captured.out
+    assert "snapshot_id=" in captured.out
+    assert "raw_file=" in captured.out
+    assert "memory_file=" in captured.out
+    assert "transfer_package_file=" in captured.out
+    assert "prompt_file=" in captured.out
+    assert "prompt_metadata_file=" in captured.out
+    assert "target=chatgpt\tok=true" in captured.out
+
+
+def test_cli_migrate_fresh_persists_retry_metadata_from_collection_report(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+    raw_dir = tmp_path / "agent_runs"
+
+    class FakeOpenCliTransport:
+        def probe(self):
+            return TransportAttempt(name="opencli", ok=False, reason="unsupported")
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            return {"ok": False, "provider_id": provider_id, "url": "", "message": "opencli unavailable"}
+
+        def extract_saved_memories_from_settings(self, provider_id: str) -> dict:
+            return {
+                "ok": True,
+                "provider_id": provider_id,
+                "entries": [],
+                "checked_entries": ["Manage memories"],
+                "message": "No settings memories found.",
+            }
+
+    class FakeCollectionReport:
+        def __init__(self):
+            self.rounds_attempted = 2
+            self.retry_question_ids = ["stable_preferences"]
+            self.attempt_count_by_question = {"identity_profile": 1, "stable_preferences": 2}
+            self.final_answer_round_by_question = {"identity_profile": 1, "stable_preferences": 2}
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str, progress_callback=None):
+            self.endpoint = endpoint
+            self.progress_callback = progress_callback
+            self.last_collection_report = None
+
+        def status(self) -> dict:
+            return {"ok": True, "endpoint": self.endpoint, "browser": "Chrome/1", "pages": []}
+
+        def collect_question_pack(self, provider_id: str, questions: list) -> list:
+            self.last_collection_report = FakeCollectionReport()
+            return _completed_responses(questions, "Fresh migration answer with enough detail to pass validation")
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            return {"ok": True, "provider_id": provider_id, "url": f"https://{provider_id}.test/new-chat"}
+
+    monkeypatch.setattr("memorycollector.cli.OpenCliTransport", FakeOpenCliTransport)
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(
+        [
+            "migrate-fresh",
+            "--store",
+            str(store_path),
+            "--source-provider",
+            "chatgpt",
+            "--target-provider",
+            "chatgpt",
+            "--raw-dir",
+            str(raw_dir),
+            "--prefer-opencli",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    snapshot = JsonSnapshotStore(store_path).list()[0]
+    raw_file = raw_dir / snapshot.metadata["raw_file"].split("/")[-1]
+    raw_text = raw_file.read_text(encoding="utf-8")
+
+    assert exit_code == 0
+    assert snapshot.metadata["extraction_rounds"] == 2
+    assert snapshot.metadata["retry_question_ids"] == ["stable_preferences"]
+    assert snapshot.metadata["attempt_count_by_question"] == {
+        "identity_profile": 1,
+        "stable_preferences": 2,
+    }
+    assert snapshot.metadata["final_answer_round_by_question"] == {
+        "identity_profile": 1,
+        "stable_preferences": 2,
+    }
+    assert "Extraction rounds attempted: 2" in raw_text
+    assert "Retried questions: stable_preferences" in raw_text
+    assert "Attempts: 2" in raw_text
+    assert "Answered on round: 2" in raw_text
+    assert "snapshot_id=" in captured.out
+
+
+def test_cli_migrate_fresh_uses_opencli_when_provider_is_supported(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+    raw_dir = tmp_path / "agent_runs"
+    calls = {"collected": None, "opencli_injected": [], "cdp_injected": []}
+
+    class FakeOpenCliTransport:
+        def probe(self):
+            return TransportAttempt(name="opencli", ok=True, reason="opencli available")
+
+        def supports_provider(self, provider_id: str) -> bool:
+            return provider_id in {"gemini", "chatgpt"}
+
+        def collect_question_pack(self, provider_id: str, questions: list) -> list:
+            calls["collected"] = provider_id
+            return _completed_responses(questions, "OpenCLI fresh answer")
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            calls["opencli_injected"].append((provider_id, prompt))
+            return {"ok": True, "provider_id": provider_id, "url": f"opencli://{provider_id}/new"}
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str, progress_callback=None):
+            self.endpoint = endpoint
+            self.progress_callback = progress_callback
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            calls["cdp_injected"].append((provider_id, prompt))
+            return {"ok": True, "provider_id": provider_id, "url": f"https://{provider_id}.test/new-chat"}
+
+    monkeypatch.setattr("memorycollector.cli.OpenCliTransport", FakeOpenCliTransport)
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+    monkeypatch.setattr("memorycollector.cli.build_transfer_prompt", lambda *_args, **_kwargs: "x" * 40000)
+
+    exit_code = main(
+        [
+            "migrate-fresh",
+            "--store",
+            str(store_path),
+            "--source-provider",
+            "gemini",
+            "--target-provider",
+            "chatgpt",
+            "--raw-dir",
+            str(raw_dir),
+            "--prefer-opencli",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    snapshot = JsonSnapshotStore(store_path).list()[0]
+    assert exit_code == 0
+    assert calls["collected"] == "gemini"
+    assert [provider_id for provider_id, _ in calls["opencli_injected"]] == ["chatgpt"]
+    assert calls["cdp_injected"] == []
+    assert snapshot.metadata["transport"] == "opencli"
+    assert snapshot.metadata["transport_attempts"][0]["name"] == "opencli"
+    assert "transport=opencli\tok=true" in captured.out
+
+
+def test_cli_migrate_fresh_uses_cdp_pipeline_by_default_with_trace_log(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+    raw_dir = tmp_path / "agent_runs"
+    calls = {"collected": None, "cdp_injected": []}
+
+    class FakeOpenCliTransport:
+        pass
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str, progress_callback=None):
+            self.endpoint = endpoint
+            self.progress_callback = progress_callback
+
+        def status(self) -> dict:
+            return {"ok": True, "endpoint": self.endpoint, "browser": "Chrome/1", "pages": []}
+
+        def collect_question_pack(self, provider_id: str, questions: list) -> list:
+            calls["collected"] = provider_id
+            if self.progress_callback:
+                self.progress_callback(
+                    {"question_id": questions[0].id, "round": 1, "status": "submitting", "detail": ""}
+                )
+                self.progress_callback(
+                    {"question_id": questions[0].id, "round": 1, "status": "completed", "detail": "accepted"}
+                )
+            return _completed_responses(questions, "CDP default fresh answer with enough detail")
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            calls["cdp_injected"].append((provider_id, prompt))
+            return {"ok": True, "provider_id": provider_id, "url": f"https://{provider_id}.test/new-chat"}
+
+    monkeypatch.setattr("memorycollector.cli.OpenCliTransport", FakeOpenCliTransport)
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(
+        [
+            "migrate-fresh",
+            "--store",
+            str(store_path),
+            "--source-provider",
+            "gemini",
+            "--target-provider",
+            "chatgpt",
+            "--target-provider",
+            "deepseek",
+            "--raw-dir",
+            str(raw_dir),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    snapshot = JsonSnapshotStore(store_path).list()[0]
+    assert exit_code == 0
+    assert calls["collected"] == "gemini"
+    assert [provider_id for provider_id, _prompt in calls["cdp_injected"]] == ["chatgpt", "deepseek"]
+    assert snapshot.metadata["transport"] == "cdp"
+    assert snapshot.metadata["question_pack_version"] == "2026-05-18.memory-extraction-v5"
+    assert snapshot.metadata["expected_question_count"] == 8
+    assert "transport=cdp\tok=true" in captured.out
+    pipeline_log_line = next(line for line in captured.out.splitlines() if line.startswith("pipeline_log="))
+    pipeline_log = Path(pipeline_log_line.split("=", 1)[1])
+    assert pipeline_log.exists()
+    events = [json.loads(line) for line in pipeline_log.read_text(encoding="utf-8").splitlines()]
+    completed = {(event["stage"], event["status"], event.get("provider_id")) for event in events}
+    assert ("initialize", "completed", "gemini") in completed
+    assert ("source_collect", "completed", "gemini") in completed
+    assert ("snapshot_save", "completed", "gemini") in completed
+    assert ("prompt_build", "completed", "chatgpt") in completed
+    assert ("target_inject", "completed", "chatgpt") in completed
+    assert ("prompt_build", "completed", "deepseek") in completed
+    assert ("target_inject", "completed", "deepseek") in completed
+    assert ("source_question", "submitting", "gemini") in completed
+    assert ("source_question", "completed", "gemini") in completed
+    source_question = next(event for event in events if event["stage"] == "source_question")
+    assert source_question["details"]["question_id"] == "memory_index"
+    assert events[-1]["stage"] == "finalize"
+    assert events[-1]["status"] == "completed"
+
+
+def test_cli_migrate_fresh_trace_log_records_target_failure(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+    raw_dir = tmp_path / "agent_runs"
+
+    class FakeOpenCliTransport:
+        pass
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str, progress_callback=None):
+            self.endpoint = endpoint
+            self.progress_callback = progress_callback
+
+        def status(self) -> dict:
+            return {"ok": True, "endpoint": self.endpoint, "browser": "Chrome/1", "pages": []}
+
+        def collect_question_pack(self, provider_id: str, questions: list) -> list:
+            return _completed_responses(questions, "CDP fresh answer with enough detail")
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            if provider_id == "deepseek":
+                return {
+                    "ok": False,
+                    "provider_id": provider_id,
+                    "url": "",
+                    "message": "Prompt submission did not change the provider page.",
+                }
+            return {"ok": True, "provider_id": provider_id, "url": f"https://{provider_id}.test/new-chat"}
+
+    monkeypatch.setattr("memorycollector.cli.OpenCliTransport", FakeOpenCliTransport)
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(
+        [
+            "migrate-fresh",
+            "--store",
+            str(store_path),
+            "--source-provider",
+            "gemini",
+            "--target-provider",
+            "chatgpt",
+            "--target-provider",
+            "deepseek",
+            "--raw-dir",
+            str(raw_dir),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "target=deepseek\tok=false" in captured.out
+    pipeline_log_line = next(line for line in captured.out.splitlines() if line.startswith("pipeline_log="))
+    pipeline_log = Path(pipeline_log_line.split("=", 1)[1])
+    events = [json.loads(line) for line in pipeline_log.read_text(encoding="utf-8").splitlines()]
+    failure = next(
+        event
+        for event in events
+        if event["stage"] == "target_inject" and event["status"] == "failed" and event.get("provider_id") == "deepseek"
+    )
+    assert "did not change" in failure["message"]
+    assert events[-1]["stage"] == "finalize"
+    assert events[-1]["status"] == "failed"
+
+
+def test_cli_migrate_fresh_treats_settings_failures_as_nonfatal_incremental_stages(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+    raw_dir = tmp_path / "agent_runs"
+
+    class FakeOpenCliTransport:
+        def extract_saved_memories_from_settings(self, provider_id: str) -> dict:
+            return {
+                "ok": False,
+                "provider_id": provider_id,
+                "entries": [],
+                "checked_entries": ["Personalization", "Manage memories"],
+                "message": "settings export unavailable in this session",
+            }
+
+        def inject_saved_memories_via_settings(self, provider_id: str, import_text: str) -> dict:
+            return {
+                "ok": False,
+                "provider_id": provider_id,
+                "message": "Gemini import controls are not visible",
+                "checked_entries": ["Import memory"],
+            }
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str, progress_callback=None):
+            self.endpoint = endpoint
+            self.progress_callback = progress_callback
+
+        def status(self) -> dict:
+            return {"ok": True, "endpoint": self.endpoint, "browser": "Chrome/1", "pages": []}
+
+        def collect_question_pack(self, provider_id: str, questions: list) -> list:
+            if self.progress_callback:
+                self.progress_callback(
+                    {"question_id": questions[0].id, "round": 1, "status": "completed", "detail": "accepted"}
+                )
+            return _completed_responses(questions, "CDP ChatGPT answer with enough detail")
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            return {"ok": True, "provider_id": provider_id, "url": f"https://{provider_id}.test/new-chat"}
+
+    monkeypatch.setattr("memorycollector.cli.OpenCliTransport", FakeOpenCliTransport)
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(
+        [
+            "migrate-fresh",
+            "--store",
+            str(store_path),
+            "--source-provider",
+            "chatgpt",
+            "--target-provider",
+            "gemini",
+            "--target-provider",
+            "deepseek",
+            "--raw-dir",
+            str(raw_dir),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    snapshot = JsonSnapshotStore(store_path).list()[0]
+    assert exit_code == 0
+    assert snapshot.metadata["settings_memory"]["ok"] is False
+    assert "settings_source=chatgpt\tok=false" in captured.out
+    assert "settings_target=gemini\tok=false" in captured.out
+    pipeline_log_line = next(line for line in captured.out.splitlines() if line.startswith("pipeline_log="))
+    events = [json.loads(line) for line in Path(pipeline_log_line.split("=", 1)[1]).read_text(encoding="utf-8").splitlines()]
+    assert any(event["stage"] == "source_settings" and event["status"] == "failed" for event in events)
+    assert any(event["stage"] == "settings_import" and event["status"] == "failed" for event in events)
+    assert events[-1]["stage"] == "finalize"
+    assert events[-1]["status"] == "completed"
+
+
+def test_cli_migrate_fresh_records_unavailable_source_settings_for_non_chatgpt(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+    raw_dir = tmp_path / "agent_runs"
+
+    class FakeOpenCliTransport:
+        def probe(self):
+            return TransportAttempt(name="opencli", ok=True, reason="opencli available")
+
+        def supports_provider(self, provider_id: str) -> bool:
+            return True
+
+        def collect_question_pack(self, provider_id: str, questions: list) -> list:
+            return _completed_responses(questions, "OpenCLI answer with enough detail for source settings status")
+
+        def extract_saved_memories_from_settings(self, provider_id: str) -> dict:
+            return {
+                "ok": False,
+                "provider_id": provider_id,
+                "entries": [],
+                "checked_entries": ["saved info", "personalization"],
+                "message": "Settings memory extraction is not implemented for Gemini.",
+            }
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            return {"ok": True, "provider_id": provider_id, "url": f"opencli://{provider_id}/new"}
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str, progress_callback=None):
+            self.endpoint = endpoint
+            self.progress_callback = progress_callback
+
+        def status(self) -> dict:
+            return {"ok": True, "endpoint": self.endpoint, "browser": "Chrome/1", "pages": []}
+
+        def collect_question_pack(self, provider_id: str, questions: list) -> list:
+            return _completed_responses(questions, "CDP answer with enough detail for source settings status")
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            return {"ok": True, "provider_id": provider_id, "url": f"https://{provider_id}.test/new-chat"}
+
+    monkeypatch.setattr("memorycollector.cli.OpenCliTransport", FakeOpenCliTransport)
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(
+        [
+            "migrate-fresh",
+            "--store",
+            str(store_path),
+            "--source-provider",
+            "gemini",
+            "--target-provider",
+            "chatgpt",
+            "--raw-dir",
+            str(raw_dir),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    snapshot = JsonSnapshotStore(store_path).list()[0]
+    assert exit_code == 0
+    assert snapshot.metadata["settings_memory"]["ok"] is False
+    assert snapshot.metadata["settings_memory"]["checked_entries"] == ["saved info", "personalization"]
+    assert "settings_source=gemini\tok=false" in captured.out
+
+
+def test_cli_migrate_fresh_refuses_cdp_fallback_for_incomplete_gemini_opencli_collection(
+    tmp_path, monkeypatch
+):
+    store_path = tmp_path / "memory_store.json"
+    raw_dir = tmp_path / "agent_runs"
+
+    class FakeOpenCliTransport:
+        def __init__(self):
+            self.last_collection_report = None
+
+        def probe(self):
+            return TransportAttempt(name="opencli", ok=True, reason="opencli available")
+
+        def supports_provider(self, provider_id: str) -> bool:
+            return True
+
+        def collect_question_pack(self, provider_id: str, questions: list) -> list:
+            from memorycollector.automation.jobs import AutomationResponse
+
+            return [
+                AutomationResponse(
+                    question_id=str(question.id),
+                    question_text=question.text,
+                    answer_text="",
+                    status="failed",
+                    error="No response captured",
+                    captured_at="2026-05-18T00:00:00+00:00",
+                )
+                for question in questions
+            ]
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str):
+            raise AssertionError("CDP fallback should not be used for incomplete Gemini OpenCLI collection")
+
+    monkeypatch.setattr("memorycollector.cli.OpenCliTransport", FakeOpenCliTransport)
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(
+        [
+            "migrate-fresh",
+            "--store",
+            str(store_path),
+            "--source-provider",
+            "gemini",
+            "--target-provider",
+            "chatgpt",
+            "--raw-dir",
+            str(raw_dir),
+            "--prefer-opencli",
+        ]
+    )
+
+    assert exit_code == 1
+    assert not store_path.exists()
+
+
+def test_cli_migrate_fresh_runs_gemini_settings_import_after_prompt_injection(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+    raw_dir = tmp_path / "agent_runs"
+    calls = {"settings_imports": [], "prompt_injected": []}
+
+    class FakeOpenCliTransport:
+        def probe(self):
+            return TransportAttempt(name="opencli", ok=True, reason="opencli available")
+
+        def supports_provider(self, provider_id: str) -> bool:
+            return provider_id == "gemini"
+
+        def collect_question_pack(self, provider_id: str, questions: list) -> list:
+            return _completed_responses(questions, "OpenCLI fresh answer with enough detail to pass validation")
+
+        def inject_saved_memories_via_settings(self, provider_id: str, import_text: str, session_name: str | None = None) -> dict:
+            calls["settings_imports"].append((provider_id, import_text, session_name))
+            return {
+                "ok": True,
+                "provider_id": provider_id,
+                "url": "https://gemini.google.com/app/settings",
+                "message": "Imported memory through Gemini settings.",
+            }
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            calls["prompt_injected"].append((provider_id, prompt))
+            return {"ok": True, "provider_id": provider_id, "url": f"opencli://{provider_id}/new"}
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str, progress_callback=None):
+            self.endpoint = endpoint
+            self.progress_callback = progress_callback
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            calls["prompt_injected"].append((f"cdp:{provider_id}", prompt))
+            return {"ok": True, "provider_id": provider_id, "url": f"https://{provider_id}.test/new-chat"}
+
+    monkeypatch.setattr("memorycollector.cli.OpenCliTransport", FakeOpenCliTransport)
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(
+        [
+            "migrate-fresh",
+            "--store",
+            str(store_path),
+            "--source-provider",
+            "gemini",
+            "--target-provider",
+            "gemini",
+            "--raw-dir",
+            str(raw_dir),
+            "--prefer-opencli",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert [provider_id for provider_id, _prompt in calls["prompt_injected"]] == ["gemini"]
+    assert calls["settings_imports"][0][0] == "gemini"
+    assert "settings_target=gemini\tok=true" in captured.out
+
+
+def test_cli_migrate_fresh_prefers_cdp_for_gemini_settings_import(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+    raw_dir = tmp_path / "agent_runs"
+    calls = {"cdp_settings_imports": [], "opencli_settings_imports": []}
+
+    class FakeOpenCliTransport:
+        def extract_saved_memories_from_settings(self, provider_id: str) -> dict:
+            return {
+                "ok": False,
+                "provider_id": provider_id,
+                "entries": [],
+                "checked_entries": ["Manage memories"],
+                "message": "settings export unavailable",
+            }
+
+        def inject_saved_memories_via_settings(self, provider_id: str, import_text: str, session_name: str | None = None) -> dict:
+            calls["opencli_settings_imports"].append((provider_id, import_text, session_name))
+            raise AssertionError("Gemini settings import should prefer CDP before OpenCLI")
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str, progress_callback=None):
+            self.endpoint = endpoint
+            self.progress_callback = progress_callback
+
+        def status(self) -> dict:
+            return {"ok": True, "endpoint": self.endpoint, "browser": "Chrome/1", "pages": []}
+
+        def collect_question_pack(self, provider_id: str, questions: list) -> list:
+            return _completed_responses(questions, "CDP ChatGPT answer with enough detail for Gemini settings import")
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            return {"ok": True, "provider_id": provider_id, "url": f"https://{provider_id}.test/new-chat"}
+
+        def import_settings_memory(self, provider_id: str, import_text: str) -> dict:
+            calls["cdp_settings_imports"].append((provider_id, import_text))
+            return {
+                "ok": True,
+                "provider_id": provider_id,
+                "url": "https://gemini.google.com/app",
+                "message": "Imported memory through Gemini settings via CDP.",
+            }
+
+    monkeypatch.setattr("memorycollector.cli.OpenCliTransport", FakeOpenCliTransport)
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(
+        [
+            "migrate-fresh",
+            "--store",
+            str(store_path),
+            "--source-provider",
+            "chatgpt",
+            "--target-provider",
+            "gemini",
+            "--raw-dir",
+            str(raw_dir),
+            "--transport",
+            "cdp",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert calls["cdp_settings_imports"]
+    assert calls["cdp_settings_imports"][0][0] == "gemini"
+    assert calls["opencli_settings_imports"] == []
+    assert "settings_target=gemini\tok=true" in captured.out
+
+
+def test_cli_migrate_fresh_augments_chatgpt_snapshot_with_settings_memory(tmp_path, capsys, monkeypatch):
+    store_path = tmp_path / "memory_store.json"
+    raw_dir = tmp_path / "agent_runs"
+    calls = {"opencli_collected": False}
+
+    class FakeOpenCliTransport:
+        def probe(self):
+            return TransportAttempt(name="opencli", ok=True, reason="opencli available")
+
+        def supports_provider(self, provider_id: str) -> bool:
+            return provider_id == "chatgpt"
+
+        def collect_question_pack(self, provider_id: str, questions: list) -> list:
+            calls["opencli_collected"] = True
+            return _completed_responses(questions, "OpenCLI sequential browser answer with enough detail to pass validation")
+
+        def extract_saved_memories_from_settings(self, provider_id: str, session_name: str | None = None) -> dict:
+            return {
+                "ok": True,
+                "provider_id": provider_id,
+                "entries": [
+                    "Communication/work preferences: prefers high-information-density, precise answers.",
+                    "Technical stack and tools: Python, PyTorch, Windows-first workflow.",
+                ],
+                "checked_entries": ["Personalization", "Manage memories"],
+                "collected_at": "2026-05-17T01:02:03+00:00",
+                "source": "chatgpt_personalization_manage_memory",
+            }
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            return {"ok": True, "provider_id": provider_id, "url": f"opencli://{provider_id}/new"}
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str, progress_callback=None):
+            self.endpoint = endpoint
+            self.progress_callback = progress_callback
+
+        def status(self) -> dict:
+            return {"ok": True, "endpoint": self.endpoint, "browser": "Chrome/1", "pages": []}
+
+        def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+            return {"ok": True, "provider_id": provider_id, "url": f"https://{provider_id}.test/new-chat"}
+
+    monkeypatch.setattr("memorycollector.cli.OpenCliTransport", FakeOpenCliTransport)
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(
+        [
+            "migrate-fresh",
+            "--store",
+            str(store_path),
+            "--source-provider",
+            "chatgpt",
+            "--target-provider",
+            "deepseek",
+            "--raw-dir",
+            str(raw_dir),
+            "--prefer-opencli",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    snapshot = JsonSnapshotStore(store_path).list()[0]
+    raw_file = raw_dir / snapshot.metadata["raw_file"].split("/")[-1]
+    raw_text = raw_file.read_text(encoding="utf-8")
+
+    assert exit_code == 0
+    assert calls["opencli_collected"] is True
+    assert snapshot.metadata["transport"] == "opencli"
+    assert snapshot.metadata["settings_memory"]["source"] == "chatgpt_personalization_manage_memory"
+    assert snapshot.metadata["normalized_memory"]["source_settings_memory"] == [
+        "Communication/work preferences: prefers high-information-density, precise answers.",
+        "Technical stack and tools: Python, PyTorch, Windows-first workflow.",
+    ]
+    assert "## Source Settings Memory" in raw_text
+    assert "Manage memories" in raw_text
+    assert "settings_source=chatgpt\tok=true" in captured.out
+    assert "transport=opencli\tok=true" in captured.out
+
+
+def test_cli_migrate_fresh_reports_user_action_when_cdp_unavailable(tmp_path, capsys, monkeypatch):
+    class FakeOpenCliTransport:
+        def probe(self):
+            return TransportAttempt(name="opencli", ok=False, reason="opencli binary not found")
+
+    class FakeCdpAutomationConnector:
+        def __init__(self, endpoint: str, progress_callback=None):
+            self.endpoint = endpoint
+            self.progress_callback = progress_callback
+
+        def status(self) -> dict:
+            raise RuntimeError(
+                "USER_ACTION_REQUIRED\n"
+                "Provider: Gemini\n"
+                "Page: https://gemini.google.com/app\n"
+                "What the user must do: complete login."
+            )
+
+    monkeypatch.setattr("memorycollector.cli.OpenCliTransport", FakeOpenCliTransport)
+    monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+    exit_code = main(
+        [
+            "migrate-fresh",
+            "--store",
+            str(tmp_path / "memory_store.json"),
+            "--source-provider",
+            "gemini",
+            "--target-provider",
+            "chatgpt",
+            "--raw-dir",
+            str(tmp_path / "agent_runs"),
+            "--prefer-opencli",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "USER_ACTION_REQUIRED" in captured.err
