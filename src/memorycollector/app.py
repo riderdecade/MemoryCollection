@@ -14,8 +14,10 @@ from memorycollector.automation.collector import build_snapshot_from_automation,
 from memorycollector.automation.jobs import AutomationJobStore
 from memorycollector.connectors.registry import get_connector, list_providers
 from memorycollector.connectors.web import WebAutomationConnector
+from memorycollector.integrations import DEFAULT_INTEGRATION_REGISTRY
 from memorycollector.memory_backends import FullSnapshotMemoryBackend
-from memorycollector.models import AgentTaskRequest, AutomationJobRequest, BrowserOpenRequest, CaptureRequest, MigrationRequest, TransferRequest
+from memorycollector.models import AgentTaskRequest, AutomationJobRequest, BrowserOpenRequest, CaptureRequest, IntegrationCollectRequest, MigrationRequest, OnboardingChecklistRequest, TransferRequest
+from memorycollector.onboarding import build_onboarding_checklist
 from memorycollector.orchestration.collect_and_inject import migrate_memory
 from memorycollector.question_packs import get_question_pack, list_question_packs
 from memorycollector.storage import JsonSnapshotStore, SnapshotNotFoundError
@@ -64,6 +66,19 @@ def create_app(
     def question_packs() -> dict[str, list[dict]]:
         return {"question_packs": [pack.model_dump(mode="json") for pack in list_question_packs()]}
 
+    @app.get("/api/integrations")
+    def integrations() -> dict[str, list[dict]]:
+        return {"integrations": DEFAULT_INTEGRATION_REGISTRY.list_metadata()}
+
+    @app.post("/api/integrations/{connector_id}/collect")
+    def collect_integration(connector_id: str, request: IntegrationCollectRequest) -> dict[str, object]:
+        try:
+            connector = DEFAULT_INTEGRATION_REGISTRY.get(connector_id)
+        except KeyError as error:
+            raise HTTPException(status_code=404, detail="Integration connector not found") from error
+        records = connector.collect(query=request.query)
+        return {"connector_id": connector_id, "records": [record.as_dict() for record in records]}
+
     @app.post("/api/agent/tasks")
     def create_agent_task(request: AgentTaskRequest) -> dict[str, object]:
         try:
@@ -74,6 +89,17 @@ def create_app(
             )
         except KeyError as error:
             raise HTTPException(status_code=404, detail="Question pack not found") from error
+
+    @app.post("/api/onboarding/checklist")
+    def create_onboarding_checklist(request: OnboardingChecklistRequest) -> dict[str, object]:
+        return build_onboarding_checklist(
+            request.source_provider,
+            request.target_providers,
+            endpoint=request.endpoint,
+            store_path=request.store_path,
+            raw_dir=request.raw_dir,
+            transport=request.transport,
+        )
 
     @app.post("/api/captures", status_code=status.HTTP_201_CREATED)
     def create_capture(request: CaptureRequest) -> dict[str, dict]:

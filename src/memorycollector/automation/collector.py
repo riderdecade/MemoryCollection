@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from memorycollector.automation.jobs import AutomationResponse
 from memorycollector.extraction import assess_answer_quality
+from memorycollector.memory_normalization import build_pure_memory_bundle, render_pure_memory_package
 from memorycollector.models import MemorySnapshot, ProviderId
 from memorycollector.transfer import MEMORY_SECTION_LABELS, provider_name
 
@@ -70,6 +71,7 @@ def build_snapshot_from_automation(
 
     created_at = datetime.now(timezone.utc).isoformat()
     normalized_memory = _normalize_memory(completed_responses)
+    pure_memory = build_pure_memory_bundle(completed_responses)
     raw_text = _render_exact_extracted_answers(
         provider_id=provider_id,
         question_pack_id=question_pack_id,
@@ -89,6 +91,12 @@ def build_snapshot_from_automation(
         created_at=created_at,
         normalized_memory=normalized_memory,
         responses=completed_responses,
+    )
+    pure_memory_package = render_pure_memory_package(
+        provider_id=provider_id,
+        question_pack_id=question_pack_id,
+        created_at=created_at,
+        bundle=pure_memory,
     )
     provider_label = provider_name(provider_id)
     return MemorySnapshot(
@@ -115,6 +123,8 @@ def build_snapshot_from_automation(
             "transfer_package": transfer_package,
             "derived_memory_package": derived_memory_package,
             "normalized_memory": normalized_memory,
+            "pure_memory": pure_memory.as_metadata(),
+            "pure_memory_package": pure_memory_package,
         },
     )
 
@@ -125,6 +135,9 @@ def build_derived_memory_package_from_snapshot(snapshot: MemorySnapshot) -> str:
 
 
 def build_transfer_package_from_snapshot(snapshot: MemorySnapshot) -> str:
+    pure_memory_package = snapshot.metadata.get("pure_memory_package")
+    if isinstance(pure_memory_package, str) and pure_memory_package.strip():
+        return pure_memory_package
     normalized_memory = snapshot.metadata.get("normalized_memory")
     if not isinstance(normalized_memory, dict):
         normalized_memory = {}

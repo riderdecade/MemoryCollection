@@ -20,8 +20,11 @@ from memorycollector.connectors.registry import get_connector, list_providers
 from memorycollector.connectors.web import WebAutomationConnector
 from memorycollector.extraction import CollectionReport, coerce_collection_report
 from memorycollector.freshness import validate_fresh_snapshot_for_run, validate_snapshots_are_latest_in_store
+from memorycollector.integrations import DEFAULT_INTEGRATION_REGISTRY
+from memorycollector.memory_normalization import build_pure_memory_bundle, render_pure_memory_package
 from memorycollector.memory_backends import FullSnapshotMemoryBackend
 from memorycollector.models import CaptureRequest
+from memorycollector.onboarding import build_onboarding_checklist
 from memorycollector.orchestration.collect_and_inject import (
     DEFAULT_PROFILE_DIR,
     DEFAULT_STORE_PATH,
@@ -54,6 +57,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser("providers")
     subparsers.add_parser("question-packs")
+    subparsers.add_parser("integrations")
+
+    collect_integration = subparsers.add_parser("collect-integration")
+    collect_integration.add_argument("--connector", required=True)
+    collect_integration.add_argument("--query")
 
     doctor = subparsers.add_parser("doctor")
     doctor.add_argument("--store", default=str(DEFAULT_STORE_PATH))
@@ -114,6 +122,14 @@ def build_parser() -> argparse.ArgumentParser:
     agent_task.add_argument("--source-provider", default="chatgpt")
     agent_task.add_argument("--target-provider", action="append", dest="target_providers")
     agent_task.add_argument("--question-pack", default="full_memory")
+
+    onboarding = subparsers.add_parser("onboarding")
+    onboarding.add_argument("--source-provider", default="chatgpt")
+    onboarding.add_argument("--target-provider", action="append", dest="target_providers")
+    onboarding.add_argument("--store", default=str(DEFAULT_STORE_PATH))
+    onboarding.add_argument("--raw-dir", default="runtime/agent_runs")
+    onboarding.add_argument("--endpoint", default=DEFAULT_CDP_ENDPOINT)
+    onboarding.add_argument("--transport", choices=["cdp", "opencli", "auto"], default="cdp")
 
     save_capture = subparsers.add_parser("save-capture")
     save_capture.add_argument("--store", default=str(DEFAULT_STORE_PATH))
@@ -178,6 +194,23 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "question-packs":
             for pack in list_question_packs():
                 print(f"{pack.provider_id}\t{pack.id}\tquestions={len(pack.questions)}")
+            return 0
+
+        if args.command == "integrations":
+            for connector in DEFAULT_INTEGRATION_REGISTRY.list_metadata():
+                print(
+                    f"{connector['connector_id']}\t{connector['display_name']}\t"
+                    f"capabilities={','.join(connector['capabilities'])}"
+                )
+            return 0
+
+        if args.command == "collect-integration":
+            connector = DEFAULT_INTEGRATION_REGISTRY.get(args.connector)
+            records = connector.collect(query=args.query)
+            print(f"connector_id={args.connector}")
+            print(f"record_count={len(records)}")
+            for record in records:
+                print(f"record_id={record.record_id}\ttitle={record.title}\tcreated_at={record.created_at}\turl={record.url}")
             return 0
 
         if args.command == "doctor":
@@ -267,6 +300,25 @@ def main(argv: list[str] | None = None) -> int:
                 question_pack_id=args.question_pack,
             )
             print(task["task_prompt"])
+            return 0
+
+        if args.command == "onboarding":
+            checklist = build_onboarding_checklist(
+                args.source_provider,
+                args.target_providers or ["gemini", "deepseek"],
+                endpoint=args.endpoint,
+                store_path=args.store,
+                raw_dir=args.raw_dir,
+                transport=args.transport,
+            )
+            print(f"source={checklist['source_provider']}")
+            print(f"targets={','.join(checklist['target_providers'])}")
+            print(f"migration_command={checklist['migration_command']}")
+            for step in checklist["steps"]:
+                command = step.get("command", "")
+                print(f"step={step.get('id')}\ttitle={step.get('title')}\tuser_action={str(bool(step.get('user_action'))).lower()}")
+                if command:
+                    print(f"command={command}")
             return 0
 
         if args.command == "save-capture":
@@ -591,6 +643,9 @@ def _migrate_fresh(args) -> int:
         transfer_package_file = raw_dir / f"{args.source_provider}_transfer_package_{timestamp}.md"
         transfer_package_file.write_text(str(snapshot.metadata.get("transfer_package", "")), encoding="utf-8")
         snapshot.metadata["transfer_package_file"] = transfer_package_file.as_posix()
+        pure_memory_file = raw_dir / f"{args.source_provider}_pure_memory_{timestamp}.md"
+        pure_memory_file.write_text(str(snapshot.metadata.get("pure_memory_package", "")), encoding="utf-8")
+        snapshot.metadata["pure_memory_file"] = pure_memory_file.as_posix()
         derived_memory_file = raw_dir / f"{args.source_provider}_derived_memory_package_{timestamp}.md"
         derived_memory_file.write_text(str(snapshot.metadata.get("derived_memory_package", "")), encoding="utf-8")
         snapshot.metadata["derived_memory_file"] = derived_memory_file.as_posix()
@@ -616,6 +671,7 @@ def _migrate_fresh(args) -> int:
             raw_file=raw_file,
             memory_file=memory_file,
             transfer_package_file=transfer_package_file,
+            pure_memory_file=pure_memory_file,
             derived_memory_file=derived_memory_file,
         )
 
@@ -626,6 +682,7 @@ def _migrate_fresh(args) -> int:
             _merge_settings_memory(snapshot, settings_result)
             memory_file.write_text(snapshot.raw_text, encoding="utf-8")
             transfer_package_file.write_text(str(snapshot.metadata.get("transfer_package", "")), encoding="utf-8")
+            pure_memory_file.write_text(str(snapshot.metadata.get("pure_memory_package", "")), encoding="utf-8")
             derived_memory_file.write_text(str(snapshot.metadata.get("derived_memory_package", "")), encoding="utf-8")
         else:
             _record_settings_memory_status(snapshot, settings_result)
@@ -658,6 +715,7 @@ def _migrate_fresh(args) -> int:
         print(f"raw_file={raw_file}")
         print(f"memory_file={memory_file}")
         print(f"transfer_package_file={transfer_package_file}")
+        print(f"pure_memory_file={pure_memory_file}")
         print(f"derived_memory_file={derived_memory_file}")
         print(f"snapshot_id={snapshot.id}")
 
@@ -1078,6 +1136,27 @@ def _merge_settings_memory(snapshot, settings_result: dict) -> None:
         if entry not in bucket:
             bucket.append(entry)
     normalized_memory["source_settings_memory"] = bucket
+    raw_turns = snapshot.metadata.get("raw_turns")
+    responses = [
+        type(
+            "Response",
+            (),
+            {
+                "question_id": str(item.get("question_id", "")),
+                "answer_text": str(item.get("answer_text", "")),
+            },
+        )()
+        for item in (raw_turns or [])
+        if isinstance(item, dict)
+    ]
+    pure_memory = build_pure_memory_bundle(responses, settings_entries=[str(entry) for entry in entries])
+    snapshot.metadata["pure_memory"] = pure_memory.as_metadata()
+    snapshot.metadata["pure_memory_package"] = render_pure_memory_package(
+        provider_id=snapshot.source_provider,
+        question_pack_id=str(snapshot.metadata.get("question_pack_id", "")),
+        created_at=snapshot.created_at,
+        bundle=pure_memory,
+    )
     snapshot.metadata["transfer_package"] = build_transfer_package_from_snapshot(snapshot)
     snapshot.metadata["derived_memory_package"] = build_derived_memory_package_from_snapshot(snapshot)
     snapshot.summary = _summarize_text(snapshot.raw_text)

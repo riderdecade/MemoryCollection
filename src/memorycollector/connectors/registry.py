@@ -2,47 +2,31 @@ from __future__ import annotations
 
 from memorycollector.connectors.manual import ManualPasteConnector
 from memorycollector.models import DEFAULT_MEMORY_QUESTION, ProviderInfo, ProviderId
+from memorycollector.provider_profiles import get_provider_profile, list_provider_profiles
 
 
 MEMORY_QUESTION = DEFAULT_MEMORY_QUESTION
 
 
+def _provider_info(provider_id: ProviderId) -> ProviderInfo:
+    profile = get_provider_profile(provider_id)
+    return ProviderInfo(
+        id=profile.id,
+        name=profile.name,
+        memory_question=MEMORY_QUESTION,
+        connector_id="manual_paste",
+        supports_web_automation=profile.supports_web_automation,
+        default_question_pack_id="full_memory",
+        automation_status=profile.automation_status,
+        capabilities=list(profile.capabilities),
+        start_url=profile.start_url,
+        onboarding_steps=[step.as_dict() for step in profile.onboarding_steps],
+        notes=profile.notes,
+    )
+
+
 PROVIDERS: dict[ProviderId, ProviderInfo] = {
-    "chatgpt": ProviderInfo(
-        id="chatgpt",
-        name="ChatGPT",
-        memory_question=MEMORY_QUESTION,
-        connector_id="manual_paste",
-        supports_web_automation=True,
-    ),
-    "gemini": ProviderInfo(
-        id="gemini",
-        name="Gemini",
-        memory_question=MEMORY_QUESTION,
-        connector_id="manual_paste",
-        supports_web_automation=True,
-    ),
-    "claude": ProviderInfo(
-        id="claude",
-        name="Claude",
-        memory_question=MEMORY_QUESTION,
-        connector_id="manual_paste",
-        supports_web_automation=True,
-    ),
-    "deepseek": ProviderInfo(
-        id="deepseek",
-        name="DeepSeek",
-        memory_question=MEMORY_QUESTION,
-        connector_id="manual_paste",
-        supports_web_automation=True,
-    ),
-    "other": ProviderInfo(
-        id="other",
-        name="Other",
-        memory_question=MEMORY_QUESTION,
-        connector_id="manual_paste",
-        supports_web_automation=False,
-    ),
+    profile.id: _provider_info(profile.id) for profile in list_provider_profiles()
 }
 
 
@@ -56,7 +40,7 @@ def list_providers() -> list[ProviderInfo]:
 
 
 def get_provider(provider_id: ProviderId) -> ProviderInfo:
-    return PROVIDERS[provider_id]
+    return PROVIDERS.get(provider_id) or _provider_info(provider_id)
 
 
 def get_connector(connector_id: str = "manual_paste") -> ManualPasteConnector:

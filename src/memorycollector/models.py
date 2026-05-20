@@ -5,7 +5,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
-ProviderId = Literal["chatgpt", "gemini", "claude", "deepseek", "other"]
+ProviderId = str
 CaptureMethod = Literal["manual_paste", "web_automation"]
 
 DEFAULT_MEMORY_QUESTION = (
@@ -72,6 +72,31 @@ class ProviderInfo(BaseModel):
     connector_id: str
     supports_web_automation: bool = False
     default_question_pack_id: str = "full_memory"
+    automation_status: str = "manual"
+    capabilities: list[str] = Field(default_factory=list)
+    start_url: str | None = None
+    onboarding_steps: list[dict[str, Any]] = Field(default_factory=list)
+    notes: str = ""
+
+
+class OnboardingChecklistRequest(BaseModel):
+    source_provider: ProviderId = "chatgpt"
+    target_providers: list[ProviderId] = Field(default_factory=lambda: ["gemini", "deepseek"])
+    endpoint: str = "http://127.0.0.1:9222"
+    store_path: str = "data/memory_store.json"
+    raw_dir: str = "runtime/agent_runs"
+    transport: str = "cdp"
+
+    @field_validator("target_providers")
+    @classmethod
+    def onboarding_targets_must_not_be_empty(cls, value: list[ProviderId]) -> list[ProviderId]:
+        if not value:
+            raise ValueError("target_providers must not be empty")
+        return value
+
+
+class IntegrationCollectRequest(BaseModel):
+    query: str | None = None
 
 
 class BrowserOpenRequest(BaseModel):

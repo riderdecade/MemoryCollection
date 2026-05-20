@@ -16,6 +16,11 @@ def _snapshot(tmp_path: Path) -> MemorySnapshot:
         "# Transfer Package\n\n## Dialogue-Derived Answers\n\n### stable_preferences\n\nActual assistant reply.\n",
         encoding="utf-8",
     )
+    pure_memory_file = tmp_path / "chatgpt_pure_memory.md"
+    pure_memory_file.write_text(
+        "# Pure Memory Package\n\n## Durable Memory\n\n### Stable Preferences\n- Actual assistant reply.\n",
+        encoding="utf-8",
+    )
     return MemorySnapshot(
         id="snap-1",
         source_provider="chatgpt",
@@ -28,6 +33,7 @@ def _snapshot(tmp_path: Path) -> MemorySnapshot:
         metadata={
             "memory_file": str(memory_file),
             "transfer_package_file": str(transfer_file),
+            "pure_memory_file": str(pure_memory_file),
         },
     )
 
@@ -106,6 +112,19 @@ def test_verify_snapshot_artifacts_rejects_no_response_placeholder_in_exact_answ
 
     by_name = {result.name: result for result in results}
     assert by_name["exact_answers_noise"].ok is False
+
+
+def test_verify_snapshot_artifacts_rejects_noise_in_pure_memory_package(tmp_path):
+    snapshot = _snapshot(tmp_path)
+    Path(snapshot.metadata["pure_memory_file"]).write_text(
+        "# Pure Memory Package\n\n## Durable Memory\n\n- Thinking\n",
+        encoding="utf-8",
+    )
+
+    results = verify_snapshot_artifacts(snapshot)
+
+    by_name = {result.name: result for result in results}
+    assert by_name["pure_memory_noise"].ok is False
 
 
 def test_verify_snapshot_freshness_rejects_stale_snapshot(tmp_path):

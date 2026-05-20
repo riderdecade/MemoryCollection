@@ -3,6 +3,7 @@ const state = {
   questionPacks: [],
   snapshots: [],
   selectedSnapshotIds: new Set(),
+  onboardingChecklist: null,
 };
 
 const elements = {
@@ -22,9 +23,14 @@ const elements = {
   refreshButton: document.querySelector("#refreshButton"),
   copyQuestionButton: document.querySelector("#copyQuestionButton"),
   copyPromptButton: document.querySelector("#copyPromptButton"),
+  copyMigrationCommandButton: document.querySelector("#copyMigrationCommandButton"),
   copyAgentTaskButton: document.querySelector("#copyAgentTaskButton"),
+  createOnboardingButton: document.querySelector("#createOnboardingButton"),
   createAgentTaskButton: document.querySelector("#createAgentTaskButton"),
   migrationStatus: document.querySelector("#migrationStatus"),
+  onboardingPanel: document.querySelector("#onboardingPanel"),
+  onboardingSteps: document.querySelector("#onboardingSteps"),
+  migrationCommandOutput: document.querySelector("#migrationCommandOutput"),
   agentTaskOutput: document.querySelector("#agentTaskOutput"),
 };
 
@@ -73,7 +79,45 @@ function renderMigrationTargets() {
         <label class="target-option">
           <input type="checkbox" value="${provider.id}" ${checked} />
           <span>${escapeHtml(provider.name)}</span>
+          <span class="status-chip status-${escapeHtml(provider.automation_status || "manual")}">${escapeHtml(provider.automation_status || "manual")}</span>
         </label>
+      `;
+    })
+    .join("");
+  state.onboardingChecklist = null;
+  renderOnboardingChecklist();
+}
+
+function selectedMigrationTargets() {
+  return Array.from(elements.migrationTargets.querySelectorAll("input:checked")).map((input) => input.value);
+}
+
+function renderOnboardingChecklist() {
+  const checklist = state.onboardingChecklist;
+  if (!checklist) {
+    elements.onboardingPanel.hidden = true;
+    elements.migrationCommandOutput.textContent = "";
+    elements.onboardingSteps.innerHTML = "";
+    return;
+  }
+  elements.onboardingPanel.hidden = false;
+  elements.migrationCommandOutput.textContent = checklist.migration_command;
+  elements.onboardingSteps.innerHTML = checklist.steps
+    .map((step, index) => {
+      const command = step.command ? `<code>${escapeHtml(step.command)}</code>` : "";
+      const status = step.automation_status ? `<span class="status-chip status-${escapeHtml(step.automation_status)}">${escapeHtml(step.automation_status)}</span>` : "";
+      return `
+        <article class="onboarding-step">
+          <div class="step-index">${index + 1}</div>
+          <div>
+            <div class="step-title">
+              <strong>${escapeHtml(step.title)}</strong>
+              ${status}
+            </div>
+            <p>${escapeHtml(step.detail)}</p>
+            ${command}
+          </div>
+        </article>
       `;
     })
     .join("");
@@ -187,8 +231,7 @@ async function generateTransfer(event) {
 
 async function createAgentTask() {
   const sourceProviderId = elements.automationProvider.value;
-  const targetProviderIds = Array.from(elements.migrationTargets.querySelectorAll("input:checked"))
-    .map((input) => input.value);
+  const targetProviderIds = selectedMigrationTargets();
   if (targetProviderIds.length === 0) {
     showToast("Select at least one target");
     return;
@@ -205,6 +248,28 @@ async function createAgentTask() {
   elements.agentTaskOutput.value = data.task_prompt;
   elements.migrationStatus.textContent = "Agent task ready";
   showToast("Agent steps created");
+}
+
+async function createOnboardingChecklist() {
+  const sourceProviderId = elements.automationProvider.value;
+  const targetProviderIds = selectedMigrationTargets();
+  if (targetProviderIds.length === 0) {
+    showToast("Select at least one target");
+    return;
+  }
+  elements.migrationStatus.textContent = `Preparing ${providerName(sourceProviderId)} onboarding`;
+  const data = await api("/api/onboarding/checklist", {
+    method: "POST",
+    body: JSON.stringify({
+      source_provider: sourceProviderId,
+      target_providers: targetProviderIds,
+      endpoint: "http://127.0.0.1:9222",
+    }),
+  });
+  state.onboardingChecklist = data;
+  renderOnboardingChecklist();
+  elements.migrationStatus.textContent = "Onboarding checklist ready";
+  showToast("Checklist ready");
 }
 
 async function copyText(text, message) {
@@ -259,12 +324,18 @@ async function boot() {
 
 elements.sourceProvider.addEventListener("change", updateMemoryQuestion);
 elements.automationProvider.addEventListener("change", renderMigrationTargets);
+elements.migrationTargets.addEventListener("change", () => {
+  state.onboardingChecklist = null;
+  renderOnboardingChecklist();
+});
 elements.captureForm.addEventListener("submit", (event) => saveCapture(event).catch((error) => showToast(error.message)));
 elements.transferForm.addEventListener("submit", (event) => generateTransfer(event).catch((error) => showToast(error.message)));
 elements.refreshButton.addEventListener("click", () => loadSnapshots().catch((error) => showToast(error.message)));
 elements.copyQuestionButton.addEventListener("click", () => copyText(elements.memoryQuestion.value, "Question copied"));
 elements.copyPromptButton.addEventListener("click", () => copyText(elements.promptOutput.value, "Prompt copied"));
+elements.copyMigrationCommandButton.addEventListener("click", () => copyText(elements.migrationCommandOutput.textContent, "Command copied"));
 elements.copyAgentTaskButton.addEventListener("click", () => copyText(elements.agentTaskOutput.value, "Agent task copied"));
+elements.createOnboardingButton.addEventListener("click", () => createOnboardingChecklist().catch((error) => showToast(error.message)));
 elements.createAgentTaskButton.addEventListener("click", () => createAgentTask().catch((error) => showToast(error.message)));
 
 window.addEventListener("DOMContentLoaded", () => {

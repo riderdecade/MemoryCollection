@@ -116,6 +116,7 @@ def _artifact_refs(metadata: dict[str, object]) -> list[MemoryArtifactRef]:
         ("raw_capture", "raw_file"),
         ("exact_answers", "memory_file"),
         ("transfer_package", "transfer_package_file"),
+        ("pure_memory_package", "pure_memory_file"),
         ("derived_memory_package", "derived_memory_file"),
         ("pipeline_log", "pipeline_log"),
     ]

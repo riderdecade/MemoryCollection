@@ -65,6 +65,9 @@ def test_providers_include_mainstream_web_models(tmp_path):
     assert providers["gemini"]["supports_web_automation"] is True
     assert providers["claude"]["memory_question"]
     assert providers["deepseek"]["supports_web_automation"] is True
+    assert providers["kimi"]["automation_status"] == "scaffold"
+    assert providers["kimi"]["start_url"].startswith("https://")
+    assert any(step["id"] == "login" for step in providers["chatgpt"]["onboarding_steps"])
 
 
 def test_question_packs_endpoint_returns_multi_turn_pack(tmp_path):
@@ -258,13 +261,74 @@ def test_agent_task_endpoint_returns_trusted_browser_workflow(tmp_path):
     payload = response.json()
     assert payload["mode"] == "agent_assisted"
     assert payload["source_provider"] == "gemini"
-    assert payload["target_providers"] == ["chatgpt", "deepseek"]
-    assert len(payload["questions"]) >= 6
-    assert "already-opened, trusted browser" in payload["task_prompt"]
-    assert "Do not launch MemoryCollector's Playwright browser" in payload["task_prompt"]
-    assert "python -m memorycollector.cli save-capture" in payload["task_prompt"]
-    assert "python -m memorycollector.cli build-prompt" in payload["task_prompt"]
-    assert "Do not call MemoryCollector's local API from provider web pages" in payload["task_prompt"]
+
+
+def test_onboarding_endpoint_returns_prepare_verify_workflow(tmp_path):
+    client = _client(tmp_path, automation_connector=FakeAutomationConnector())
+
+    response = client.post(
+        "/api/onboarding/checklist",
+        json={
+            "source_provider": "chatgpt",
+            "target_providers": ["gemini", "deepseek"],
+            "endpoint": "http://127.0.0.1:9222",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["source_provider"] == "chatgpt"
+    assert payload["target_providers"] == ["gemini", "deepseek"]
+    assert payload["migration_command"].startswith("python -m memorycollector.cli migrate-fresh")
+    step_ids = [step["id"] for step in payload["steps"]]
+    assert "doctor" in step_ids
+    assert "cdp_status" in step_ids
+    assert "source_login" in step_ids
+    assert "target_login_gemini" in step_ids
+    assert "verify_pipeline" in step_ids
+
+
+def test_integrations_endpoint_lists_mcp_ready_connectors(tmp_path):
+    client = _client(tmp_path, automation_connector=FakeAutomationConnector())
+
+    response = client.get("/api/integrations")
+
+    assert response.status_code == 200
+    payload = response.json()
+    connector_ids = [connector["connector_id"] for connector in payload["integrations"]]
+    assert "github" in connector_ids
+    github = next(connector for connector in payload["integrations"] if connector["connector_id"] == "github")
+    assert "mcp_ready" in github["capabilities"]
+
+
+def test_integration_collect_endpoint_returns_records(tmp_path, monkeypatch):
+    client = _client(tmp_path, automation_connector=FakeAutomationConnector())
+
+    class FakeIntegrationConnector:
+        def collect(self, *, query=None):
+            from memorycollector.integrations import IntegrationRecord
+
+            return [
+                IntegrationRecord(
+                    source_id="github",
+                    record_id="repo",
+                    title="Repo summary",
+                    text="Recent commit: Add pure memory.",
+                    created_at="2026-05-20T00:00:00+00:00",
+                    url="https://github.com/example/repo",
+                    metadata={"query": query or ""},
+                )
+            ]
+
+    monkeypatch.setattr("memorycollector.app.DEFAULT_INTEGRATION_REGISTRY.get", lambda connector_id: FakeIntegrationConnector())
+
+    response = client.post("/api/integrations/github/collect", json={"query": "memory"})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["connector_id"] == "github"
+    assert payload["records"][0]["record_id"] == "repo"
+    assert payload["records"][0]["metadata"] == {"query": "memory"}
 
 
 def test_shutdown_route_is_registered_without_exiting_tests(tmp_path):

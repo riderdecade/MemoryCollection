@@ -28,6 +28,7 @@ def _snapshot(tmp_path: Path, snapshot_id: str, provider: str = "chatgpt", creat
             "raw_file": str(raw_file),
             "memory_file": str(exact_file),
             "transfer_package_file": str(transfer_file),
+            "pure_memory_file": str(tmp_path / f"{snapshot_id}_pure.md"),
             "pipeline_log": str(pipeline_log),
         },
     )
@@ -48,6 +49,7 @@ def test_full_snapshot_memory_backend_lists_traceable_records(tmp_path):
         "raw_capture",
         "exact_answers",
         "transfer_package",
+        "pure_memory_package",
         "pipeline_log",
     ]
 

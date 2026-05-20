@@ -14,6 +14,17 @@ class IntegrationRecord:
     url: str = ""
     metadata: dict[str, object] = field(default_factory=dict)
 
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "source_id": self.source_id,
+            "record_id": self.record_id,
+            "title": self.title,
+            "text": self.text,
+            "created_at": self.created_at,
+            "url": self.url,
+            "metadata": self.metadata,
+        }
+
 
 class IntegrationConnector(Protocol):
     connector_id: str
@@ -32,3 +43,11 @@ class NullIntegrationConnector:
 
     def collect(self, *, query: str | None = None) -> list[IntegrationRecord]:
         return []
+
+
+def connector_metadata(connector: IntegrationConnector) -> dict[str, object]:
+    return {
+        "connector_id": connector.connector_id,
+        "display_name": connector.display_name,
+        "capabilities": list(connector.capabilities),
+    }

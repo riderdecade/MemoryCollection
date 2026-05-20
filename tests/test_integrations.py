@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from memorycollector.integrations import IntegrationRecord, IntegrationRegistry, NullIntegrationConnector
+from memorycollector.integrations import GitHubIntegrationConnector, IntegrationRecord, IntegrationRegistry, NullIntegrationConnector
 
 
 @dataclass
@@ -43,3 +43,45 @@ def test_integration_registry_registers_and_lists_connectors():
     assert registry.get("fake") is fake
     assert [connector.connector_id for connector in registry.list()] == ["none", "fake"]
     assert registry.get("fake").collect(query="memory")[0].metadata == {"query": "memory"}
+
+
+def test_default_registry_exposes_github_mcp_ready_connector():
+    registry = IntegrationRegistry.with_defaults()
+
+    connector = registry.get("github")
+
+    assert connector.display_name == "GitHub"
+    assert "mcp_ready" in connector.capabilities
+
+
+def test_github_connector_collects_local_repo_summary_with_injected_runner(tmp_path):
+    calls: list[list[str]] = []
+
+    def fake_runner(command, **kwargs):
+        calls.append(list(command))
+        if "rev-parse" in command:
+            return type("Result", (), {"returncode": 0, "stdout": str(tmp_path), "stderr": ""})()
+        if "remote" in command:
+            return type("Result", (), {"returncode": 0, "stdout": "https://github.com/example/project.git\n", "stderr": ""})()
+        if "log" in command:
+            return type(
+                "Result",
+                (),
+                {
+                    "returncode": 0,
+                    "stdout": "abc123\tAdd memory normalizer\t2026-05-20T00:00:00+00:00\n",
+                    "stderr": "",
+                },
+            )()
+        return type("Result", (), {"returncode": 1, "stdout": "", "stderr": "unsupported"})()
+
+    connector = GitHubIntegrationConnector(repo_path=tmp_path, command_runner=fake_runner)
+
+    records = connector.collect(query="memory")
+
+    assert len(records) == 1
+    assert records[0].source_id == "github"
+    assert records[0].record_id == "github-local-repo"
+    assert "Add memory normalizer" in records[0].text
+    assert records[0].metadata["remote_url"] == "https://github.com/example/project.git"
+    assert any("log" in command for command in calls)

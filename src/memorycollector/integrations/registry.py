@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from memorycollector.integrations.base import IntegrationConnector, NullIntegrationConnector
+from memorycollector.integrations.base import IntegrationConnector, NullIntegrationConnector, connector_metadata
 
 
 class IntegrationRegistry:
@@ -21,5 +21,14 @@ class IntegrationRegistry:
     def list(self) -> list[IntegrationConnector]:
         return list(self._connectors.values())
 
+    def list_metadata(self) -> list[dict[str, object]]:
+        return [connector_metadata(connector) for connector in self.list()]
 
-DEFAULT_INTEGRATION_REGISTRY = IntegrationRegistry()
+    @classmethod
+    def with_defaults(cls) -> "IntegrationRegistry":
+        from memorycollector.integrations.github import GitHubIntegrationConnector
+
+        return cls([GitHubIntegrationConnector()])
+
+
+DEFAULT_INTEGRATION_REGISTRY = IntegrationRegistry.with_defaults()

@@ -83,6 +83,43 @@ def test_cli_question_packs_lists_deepseek_pack(capsys):
     assert "full_memory" in captured.out
 
 
+def test_cli_integrations_lists_github_connector(capsys):
+    exit_code = main(["integrations"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "github" in captured.out
+    assert "mcp_ready" in captured.out
+
+
+def test_cli_collect_integration_outputs_record_metadata(capsys, monkeypatch):
+    from memorycollector.integrations import IntegrationRecord
+
+    class FakeConnector:
+        def collect(self, *, query=None):
+            return [
+                IntegrationRecord(
+                    source_id="github",
+                    record_id="repo",
+                    title="Repo summary",
+                    text="Recent commit: Add pure memory.",
+                    created_at="2026-05-20T00:00:00+00:00",
+                    url="https://github.com/example/repo",
+                    metadata={"query": query or ""},
+                )
+            ]
+
+    monkeypatch.setattr("memorycollector.cli.DEFAULT_INTEGRATION_REGISTRY.get", lambda connector_id: FakeConnector())
+
+    exit_code = main(["collect-integration", "--connector", "github", "--query", "memory"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "connector_id=github" in captured.out
+    assert "record_id=repo" in captured.out
+    assert "title=Repo summary" in captured.out
+
+
 def test_cli_open_browser_uses_browser_connector(capsys, monkeypatch):
     opened: dict[str, str] = {}
 

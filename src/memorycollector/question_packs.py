@@ -3,6 +3,7 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 from memorycollector.models import ProviderId
+from memorycollector.provider_profiles import list_provider_profiles
 
 
 QUESTION_PACK_VERSION = "2026-05-18.memory-extraction-v5"
@@ -403,12 +404,25 @@ DEFAULT_MEMORY_QUESTION = (
 )
 
 
+def _generic_question_pack(provider_id: ProviderId) -> QuestionPack:
+    return QuestionPack(
+        id="full_memory",
+        provider_id=provider_id,
+        title=f"{provider_id} full memory sweep",
+        version=QUESTION_PACK_VERSION,
+        questions=COMMON_QUESTIONS,
+    )
+
+
 def list_question_packs() -> list[QuestionPack]:
-    return list(QUESTION_PACKS.values())
+    packs = {provider_id: pack for provider_id, pack in QUESTION_PACKS.items()}
+    for profile in list_provider_profiles():
+        packs.setdefault(profile.id, _generic_question_pack(profile.id))
+    return list(packs.values())
 
 
 def get_question_pack(provider_id: ProviderId, pack_id: str = "full_memory") -> QuestionPack:
-    pack = QUESTION_PACKS[provider_id]
+    pack = QUESTION_PACKS.get(provider_id) or _generic_question_pack(provider_id)
     if pack.id != pack_id:
         raise KeyError(pack_id)
     return pack

@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 
 from .models import MemorySnapshot, ProviderId
+from .provider_profiles import get_provider_profile
 
 
 PROVIDER_NAMES: dict[str, str] = {
@@ -36,7 +37,9 @@ MEMORY_SECTION_LABELS: dict[str, str] = {
 
 
 def provider_name(provider_id: str) -> str:
-    return PROVIDER_NAMES.get(provider_id, provider_id.title())
+    if provider_id in PROVIDER_NAMES:
+        return PROVIDER_NAMES[provider_id]
+    return get_provider_profile(provider_id).name
 
 
 def build_transfer_prompt(target_provider: ProviderId, snapshots: list[MemorySnapshot]) -> str:
@@ -144,6 +147,22 @@ def build_settings_import_text(target_provider: ProviderId, snapshots: list[Memo
 def _collect_grouped_memory(snapshots: list[MemorySnapshot]) -> dict[str, list[str]]:
     grouped: dict[str, list[str]] = {}
     for snapshot in snapshots:
+        pure_memory = snapshot.metadata.get("pure_memory")
+        if isinstance(pure_memory, dict):
+            items = pure_memory.get("items")
+            if isinstance(items, list):
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    key = str(item.get("section", "")).strip()
+                    value = " ".join(str(item.get("text", "")).split())
+                    if not key or not value:
+                        continue
+                    bucket = grouped.setdefault(key, [])
+                    if value not in bucket:
+                        bucket.append(value)
+                if grouped:
+                    continue
         normalized = snapshot.metadata.get("normalized_memory")
         if not isinstance(normalized, dict):
             continue
@@ -159,6 +178,9 @@ def _collect_grouped_memory(snapshots: list[MemorySnapshot]) -> dict[str, list[s
 
 
 def _transfer_package_text(snapshot: MemorySnapshot) -> str:
+    pure_memory_package = snapshot.metadata.get("pure_memory_package")
+    if isinstance(pure_memory_package, str) and pure_memory_package.strip():
+        return pure_memory_package.strip()
     transfer_package = snapshot.metadata.get("transfer_package")
     if isinstance(transfer_package, str) and transfer_package.strip():
         return transfer_package.strip()

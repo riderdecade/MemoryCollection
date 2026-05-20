@@ -96,13 +96,16 @@ def test_skill_documents_cdp_first_fresh_migration():
         assert "save durable memory" in text
 
 
-def test_readme_documents_bilingual_fresh_setup_contract():
+def test_readmes_document_fresh_setup_contract():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme_zh = (ROOT / "README.zh-CN.md").read_text(encoding="utf-8")
 
-    assert "Setup Checklist" in readme
-    assert "从零配置清单" in readme
+    assert "## Quickstart" in readme
+    assert "## 快速开始" in readme_zh
     assert "python -m memorycollector.cli doctor" in readme
     assert "OpenCLI is optional" in readme
-    assert "OpenCLI 是可选项" in readme
+    assert "OpenCLI 是可选项" in readme_zh
     assert "USER_ACTION_REQUIRED" in readme
+    assert "USER_ACTION_REQUIRED" in readme_zh
     assert "memory-records" in readme
+    assert "memory-records" in readme_zh

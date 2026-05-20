@@ -97,6 +97,7 @@ def verify_snapshot_artifacts(snapshot: MemorySnapshot) -> list[VerificationResu
     results: list[VerificationResult] = []
     memory_file = _metadata_path(snapshot, "memory_file")
     transfer_file = _metadata_path(snapshot, "transfer_package_file")
+    pure_memory_file = _metadata_path(snapshot, "pure_memory_file")
 
     if memory_file is not None:
         results.append(
@@ -139,6 +140,31 @@ def verify_snapshot_artifacts(snapshot: MemorySnapshot) -> list[VerificationResu
                     name="transfer_package_structure",
                     ok=text.startswith("# Transfer Package") and len(text.strip()) > 64,
                     detail="transfer package present" if text.startswith("# Transfer Package") else "transfer package header missing",
+                )
+            )
+    if pure_memory_file is not None:
+        results.append(
+            VerificationResult(
+                name="pure_memory_file",
+                ok=pure_memory_file.is_file(),
+                detail=str(pure_memory_file),
+            )
+        )
+        if pure_memory_file.is_file():
+            text = pure_memory_file.read_text(encoding="utf-8")
+            results.append(
+                VerificationResult(
+                    name="pure_memory_structure",
+                    ok=text.startswith("# Pure Memory Package") and len(text.strip()) > 64,
+                    detail="pure memory package present" if text.startswith("# Pure Memory Package") else "pure memory header missing",
+                )
+            )
+            noise_hits = [marker for marker in NOISE_MARKERS if marker in text]
+            results.append(
+                VerificationResult(
+                    name="pure_memory_noise",
+                    ok=not noise_hits,
+                    detail="no obvious UI noise markers" if not noise_hits else f"noise markers found: {', '.join(noise_hits)}",
                 )
             )
     return results

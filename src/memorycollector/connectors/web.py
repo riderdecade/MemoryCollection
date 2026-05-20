@@ -13,47 +13,11 @@ from urllib.parse import urlparse
 from memorycollector.automation.jobs import AutomationResponse
 from memorycollector.extraction import CollectionReport, collect_with_retries
 from memorycollector.models import ProviderId
+from memorycollector.provider_profiles import PROVIDER_URLS, get_provider_profile
 from memorycollector.question_packs import MemoryQuestion
 
 
 T = TypeVar("T")
-
-
-PROVIDER_URLS: dict[ProviderId, str] = {
-    "chatgpt": "https://chatgpt.com/",
-    "gemini": "https://gemini.google.com/app",
-    "claude": "https://claude.ai/new",
-    "deepseek": "https://chat.deepseek.com/",
-    "other": "https://www.google.com/",
-}
-
-
-NEW_CHAT_SELECTORS: dict[ProviderId, list[str]] = {
-    "chatgpt": [
-        "a[href='/']",
-        "a[aria-label='New chat']",
-        "button[aria-label='New chat']",
-        "text=New chat",
-    ],
-    "gemini": [
-        "button[aria-label='New Chat']",
-        "button[aria-label='New chat']",
-        "side-nav-action-button[data-test-id='new-chat-button']",
-        "text=New chat",
-    ],
-    "claude": [
-        "a[href='/new']",
-        "button[aria-label='New chat']",
-        "text=New chat",
-    ],
-    "deepseek": [
-        "button:has-text('New chat')",
-        "button:has-text('新对话')",
-        "a:has-text('New chat')",
-        "a:has-text('新对话')",
-    ],
-    "other": [],
-}
 
 
 class WebAutomationConnector:
@@ -73,7 +37,7 @@ class WebAutomationConnector:
 
     def _open_provider_in_context(self, context, provider_id: ProviderId) -> dict:
         page = context.new_page()
-        page.goto(PROVIDER_URLS[provider_id], wait_until="domcontentloaded")
+        page.goto(get_provider_profile(provider_id).start_url, wait_until="domcontentloaded")
         return {
             "ok": True,
             "provider_id": provider_id,
@@ -222,14 +186,14 @@ def _open_new_chat_page(context, provider_id: ProviderId):
         page = _find_reusable_provider_page(context, provider_id)
         if page is None:
             raise RuntimeError(f"Could not open a new {provider_id} chat page: {error}") from error
-    page.goto(PROVIDER_URLS[provider_id], wait_until="domcontentloaded")
+    page.goto(get_provider_profile(provider_id).start_url, wait_until="domcontentloaded")
     page.wait_for_timeout(1200)
     _ensure_new_chat(page, provider_id)
     return page
 
 
 def _find_reusable_provider_page(context, provider_id: ProviderId):
-    provider_host = urlparse(PROVIDER_URLS[provider_id]).hostname or ""
+    provider_host = urlparse(get_provider_profile(provider_id).start_url).hostname or ""
     pages = list(getattr(context, "pages", []) or [])
     for page in reversed(pages):
         current_host = urlparse(getattr(page, "url", "")).hostname or ""
@@ -239,7 +203,7 @@ def _find_reusable_provider_page(context, provider_id: ProviderId):
 
 
 def _ensure_new_chat(page, provider_id: ProviderId) -> None:
-    selectors = NEW_CHAT_SELECTORS.get(provider_id, [])
+    selectors = list(get_provider_profile(provider_id).new_chat_selectors)
     for selector in selectors:
         locator = page.locator(selector).first
         try:

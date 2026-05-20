@@ -7,7 +7,7 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 from memorycollector.automation.jobs import AutomationResponse
-from memorycollector.connectors.web import PROVIDER_URLS, NEW_CHAT_SELECTORS
+from memorycollector.provider_profiles import DEFAULT_INPUT_SELECTORS, DEFAULT_SEND_SELECTORS, get_provider_profile
 from memorycollector.extraction import CollectionReport, collect_with_retries
 from memorycollector.models import ProviderId
 from memorycollector.transfer import provider_name
@@ -18,63 +18,8 @@ T = TypeVar("T")
 
 DEFAULT_CDP_ENDPOINT = "http://127.0.0.1:9222"
 
-INPUT_SELECTORS = [
-    "textarea",
-    "div.ProseMirror",
-    "[contenteditable='true']",
-    "[role='textbox']",
-    "div[contenteditable='true']",
-]
-
-SEND_SELECTORS = [
-    "button[data-testid='send-button']",
-    "button[aria-label='Send prompt']",
-    "button[aria-label='Send message']",
-    "button:has-text('Send')",
-]
-
-GEMINI_IMPORT_URL = "https://gemini.google.com/import"
-
-GEMINI_IMPORT_TEXTBOX_SELECTORS = [
-    "textarea[placeholder*='Paste']",
-    "textarea.paste-textarea",
-    "textarea",
-    "[contenteditable='true']",
-    "[role='textbox']",
-]
-
-GEMINI_ADD_MEMORY_SELECTORS = [
-    "button:has-text('Add memory')",
-    "button[aria-label*='Add memory']",
-    "button:has-text('Add')",
-    "button[aria-label*='Add']",
-    "button:has-text('添加')",
-]
-
-ASSISTANT_SELECTORS: dict[ProviderId, list[str]] = {
-    "chatgpt": [
-        "[data-message-author-role='assistant']",
-        "[data-testid^='conversation-turn-']:has([data-message-author-role='assistant'])",
-    ],
-    "gemini": [
-        "message-content",
-        "div.model-response-text",
-    ],
-    "claude": [
-        "[data-testid='chat-message']",
-        "div[data-is-streaming]",
-        "article",
-    ],
-    "deepseek": [
-        ".ds-markdown",
-        "div[class*='markdown']",
-        "article",
-    ],
-    "other": [
-        "article",
-        "main",
-    ],
-}
+INPUT_SELECTORS = list(DEFAULT_INPUT_SELECTORS)
+SEND_SELECTORS = list(DEFAULT_SEND_SELECTORS)
 
 
 class CdpAutomationConnector:
@@ -157,7 +102,7 @@ class CdpAutomationConnector:
 
     def _open_provider_in_context(self, context, provider_id: ProviderId) -> dict:
         page = context.new_page()
-        page.goto(PROVIDER_URLS[provider_id], wait_until="domcontentloaded")
+        page.goto(get_provider_profile(provider_id).start_url, wait_until="domcontentloaded")
         page.wait_for_timeout(1200)
         return {
             "ok": True,
@@ -182,7 +127,7 @@ class CdpAutomationConnector:
             provider_id,
             progress_callback=lambda event: self._emit_pipeline_progress("target_inject", provider_id, event),
         )
-        _fill_and_submit(page, input_box, prompt)
+        _fill_and_submit(page, input_box, prompt, provider_id)
         self._emit_pipeline_progress(
             "target_inject",
             provider_id,
@@ -210,7 +155,8 @@ class CdpAutomationConnector:
         }
 
     def _import_settings_memory_in_context(self, context, provider_id: ProviderId, import_text: str) -> dict:
-        if provider_id != "gemini":
+        profile = get_provider_profile(provider_id)
+        if profile.settings_import is None:
             return {
                 "ok": False,
                 "provider_id": provider_id,
@@ -218,17 +164,17 @@ class CdpAutomationConnector:
                 "message": f"Settings memory import is not implemented for {provider_name(provider_id)}.",
             }
 
-        page = _open_or_reuse_gemini_import_page(context)
-        textbox = _wait_for_gemini_import_textbox(page)
-        _fill_gemini_import_textbox(page, textbox, import_text)
-        _click_gemini_add_memory(page)
+        page = _open_or_reuse_settings_import_page(context, provider_id)
+        textbox = _wait_for_settings_import_textbox(page, provider_id)
+        _fill_settings_import_textbox(page, textbox, import_text)
+        _click_settings_import_submit(page, provider_id)
         page.wait_for_timeout(2500)
         return {
             "ok": True,
             "provider_id": provider_id,
             "url": page.url,
-            "checked_entries": ["Gemini Import memory", "Paste your info here", "Add memory"],
-            "message": "Imported memory through Gemini settings via CDP.",
+            "checked_entries": list(profile.settings_import.checked_entries),
+            "message": f"Imported memory through {provider_name(provider_id)} settings via CDP.",
             "import_chars": len(import_text),
         }
 
@@ -257,7 +203,7 @@ class CdpAutomationConnector:
             before_assistant_texts = _assistant_texts(page, provider_id)
             before = _conversation_text(page)
             input_box = _wait_for_input_box(page, provider_id, progress_callback=emit_wait_progress)
-            _fill_and_submit(page, input_box, prompt_text)
+            _fill_and_submit(page, input_box, prompt_text, provider_id)
             self._emit_collection_progress(
                 provider_id,
                 {
@@ -337,7 +283,7 @@ def _open_provider_new_chat(
 ):
     _emit_connector_progress(progress_callback, "opening", "opening provider new chat")
     page = context.new_page()
-    page.goto(PROVIDER_URLS[provider_id], wait_until="domcontentloaded")
+    page.goto(get_provider_profile(provider_id).start_url, wait_until="domcontentloaded")
     _emit_connector_progress(progress_callback, "opened", "provider page loaded", url=page.url)
     page.wait_for_timeout(1500)
     _emit_connector_progress(progress_callback, "new_chat_checking", "checking provider new-chat state", url=page.url)
@@ -346,14 +292,17 @@ def _open_provider_new_chat(
     return page
 
 
-def _open_or_reuse_gemini_import_page(context):
+def _open_or_reuse_settings_import_page(context, provider_id: ProviderId):
+    settings_import = get_provider_profile(provider_id).settings_import
+    if settings_import is None:
+        raise RuntimeError(f"Settings import is not configured for {provider_name(provider_id)}.")
     for page in list(getattr(context, "pages", []) or []):
-        if "gemini.google.com/import" in str(getattr(page, "url", "")):
+        if settings_import.url in str(getattr(page, "url", "")):
             _bring_page_to_front(page)
             _wait_for_page_ready(page)
             return page
     page = context.new_page()
-    page.goto(GEMINI_IMPORT_URL, wait_until="domcontentloaded")
+    page.goto(settings_import.url, wait_until="domcontentloaded")
     _bring_page_to_front(page)
     _wait_for_page_ready(page)
     return page
@@ -374,12 +323,15 @@ def _wait_for_page_ready(page) -> None:
     page.wait_for_timeout(1000)
 
 
-def _wait_for_gemini_import_textbox(page, timeout_seconds: float = 30.0):
+def _wait_for_settings_import_textbox(page, provider_id: ProviderId, timeout_seconds: float = 30.0):
+    settings_import = get_provider_profile(provider_id).settings_import
+    if settings_import is None:
+        raise RuntimeError(f"Settings import is not configured for {provider_name(provider_id)}.")
     started_at = time.monotonic()
     deadline = started_at + timeout_seconds
     last_error: Exception | None = None
     while time.monotonic() < deadline:
-        for selector in GEMINI_IMPORT_TEXTBOX_SELECTORS:
+        for selector in settings_import.textbox_selectors:
             locators = page.locator(selector)
             try:
                 count = locators.count()
@@ -398,16 +350,16 @@ def _wait_for_gemini_import_textbox(page, timeout_seconds: float = 30.0):
         page.wait_for_timeout(500)
     raise RuntimeError(
         settings_user_action_required(
-            "gemini",
+                provider_id,
             page.url,
-            "open Gemini Import memory and keep the paste textbox visible.",
-            "MemoryCollector could not locate the Gemini import textbox through CDP.",
+                f"open {provider_name(provider_id)} memory import and keep the paste textbox visible.",
+                f"MemoryCollector could not locate the {provider_name(provider_id)} import textbox through CDP.",
             "rerun the same command after the textbox is visible, or paste the generated settings import text manually.",
         )
     ) from last_error
 
 
-def _fill_gemini_import_textbox(page, textbox, import_text: str) -> None:
+def _fill_settings_import_textbox(page, textbox, import_text: str) -> None:
     textbox.click()
     try:
         textbox.fill(import_text)
@@ -423,7 +375,7 @@ def _fill_gemini_import_textbox(page, textbox, import_text: str) -> None:
     except Exception:
         pass
     if _locator_text_value(textbox) != import_text:
-        raise RuntimeError("Gemini import textbox content did not match the generated settings import text.")
+        raise RuntimeError("Settings import textbox content did not match the generated settings import text.")
 
 
 def _locator_text_value(locator) -> str:
@@ -437,9 +389,12 @@ def _locator_text_value(locator) -> str:
         return ""
 
 
-def _click_gemini_add_memory(page) -> None:
+def _click_settings_import_submit(page, provider_id: ProviderId) -> None:
+    settings_import = get_provider_profile(provider_id).settings_import
+    if settings_import is None:
+        raise RuntimeError(f"Settings import is not configured for {provider_name(provider_id)}.")
     last_error: Exception | None = None
-    for selector in GEMINI_ADD_MEMORY_SELECTORS:
+    for selector in settings_import.submit_selectors:
         button = page.locator(selector).last
         try:
             button.wait_for(state="visible", timeout=1500)
@@ -467,18 +422,18 @@ def _click_gemini_add_memory(page) -> None:
 
     raise RuntimeError(
         settings_user_action_required(
-            "gemini",
+                provider_id,
             page.url,
-            "make the Add memory button visible and enabled on the Gemini Import memory page.",
+                f"make the memory import submit button visible and enabled on the {provider_name(provider_id)} settings page.",
             "MemoryCollector filled the import textbox but could not activate the submit button through CDP.",
-            "rerun the same command after the Add memory button is visible, or click Add memory manually.",
+                "rerun the same command after the submit button is visible, or click it manually.",
         )
     ) from last_error
 
 
 def _ensure_new_chat(page, provider_id: ProviderId) -> None:
     clicked = False
-    for selector in NEW_CHAT_SELECTORS.get(provider_id, []):
+    for selector in get_provider_profile(provider_id).new_chat_selectors:
         locator = page.locator(selector).first
         try:
             locator.wait_for(state="visible", timeout=1500)
@@ -522,7 +477,7 @@ def _wait_for_input_box(
                 url=page.url,
             )
             last_heartbeat_at = now
-        for selector in INPUT_SELECTORS:
+        for selector in get_provider_profile(provider_id).input_selectors:
             locator = page.locator(selector).last
             try:
                 locator.wait_for(state="visible", timeout=1200)
@@ -566,11 +521,11 @@ def _emit_connector_progress(
     progress_callback({"status": status, "detail": detail, **details})
 
 
-def _fill_and_submit(page, input_box, text: str) -> None:
+def _fill_and_submit(page, input_box, text: str, provider_id: ProviderId = "other") -> None:
     before_text = _conversation_text(page)
     input_box.click()
     input_box.fill(text)
-    for selector in SEND_SELECTORS:
+    for selector in get_provider_profile(provider_id).send_selectors:
         locator = page.locator(selector).last
         try:
             locator.wait_for(state="visible", timeout=900)
@@ -739,7 +694,7 @@ def _remove_prompt_echo(candidate_text: str, prompt_text: str) -> str:
 
 
 def _assistant_texts(page, provider_id: ProviderId) -> list[str]:
-    for selector in ASSISTANT_SELECTORS.get(provider_id, ASSISTANT_SELECTORS["other"]):
+    for selector in get_provider_profile(provider_id).assistant_selectors:
         locator = page.locator(selector)
         try:
             count = locator.count()
