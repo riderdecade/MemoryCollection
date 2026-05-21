@@ -12,6 +12,7 @@ Chinese documentation: [README.zh-CN.md](README.zh-CN.md)
 - Uses Chrome DevTools Protocol (CDP) as the default browser path so the user can stay logged in through a normal, visible Chrome window.
 - Separates provider behavior into provider profiles instead of hard-coding workflow branches throughout the app.
 - Builds a Pure Memory Package that filters UI noise, extraction metadata, duplicate lines, and non-memory self-check text before migration.
+- Shows job progress with current stage, completed steps, and approximate percentage in the local UI.
 - Guides onboarding with a checklist for setup, CDP status, provider login readiness, migration, and verification.
 - Produces auditable run evidence: snapshot ids, raw-answer archives, prompt files, prompt metadata, and JSONL pipeline logs.
 
@@ -36,11 +37,13 @@ Provider definitions live in `src/memorycollector/provider_profiles.py`. New pro
 
 Requirements:
 
-- Windows 10/11, or another machine that can run Python and Google Chrome.
+- macOS, Linux, or Windows 10/11.
 - Python `3.11+` in `PATH`.
-- Google Chrome.
+- A Chromium-family browser. MemoryCollector checks Chrome, Edge, Brave, Arc, Vivaldi, Opera, and Chromium in priority order. Firefox and Safari are not supported because they do not expose Chrome DevTools Protocol.
 - Git, if installing from a repository checkout.
 - OpenCLI is optional. The default path is CDP.
+
+Windows helper setup:
 
 ```powershell
 git clone <repo-url> MemoryCollector
@@ -48,7 +51,18 @@ cd MemoryCollector
 .\scripts\setup_env.ps1
 ```
 
-Manual setup also works:
+macOS/Linux setup:
+
+```bash
+git clone <repo-url> MemoryCollector
+cd MemoryCollector
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+playwright install chromium
+```
+
+Manual Windows setup also works:
 
 ```powershell
 python -m venv .venv
@@ -56,13 +70,25 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m playwright install chromium
 ```
 
-### 2. Start Trusted Chrome
+### 2. Start Trusted Debug Browser
+
+macOS/Linux:
+
+```bash
+./skills/memorycollector-skill/scripts/start_debug_chrome.sh
+```
+
+Windows:
 
 ```powershell
 .\skills\memorycollector-skill\scripts\start_debug_chrome.ps1
 ```
 
-If Chrome is installed elsewhere:
+Both helpers auto-detect an installed Chromium-family browser. If you want a specific binary:
+
+```bash
+./skills/memorycollector-skill/scripts/start_debug_chrome.sh --chrome-path "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+```
 
 ```powershell
 .\skills\memorycollector-skill\scripts\start_debug_chrome.ps1 -ChromePath "D:\Path\To\chrome.exe"
@@ -75,14 +101,18 @@ If port `9222` is busy:
 python -m memorycollector.cli cdp-status --endpoint http://127.0.0.1:9333
 ```
 
-Open the source provider and every target provider inside that visible Chrome, then complete login, MFA, CAPTCHA, suspicious-login checks, and account selection yourself.
+By default the helper uses an isolated local profile under `runtime/debug-chrome-profile/`. Use `--use-default-profile` on macOS/Linux or `-UseDefaultProfile` on Windows only when you intentionally want to reuse your OS-wide login cookies, and fully quit that browser first.
+
+Open the source provider and every target provider inside that visible browser, then complete login, MFA, CAPTCHA, suspicious-login checks, and account selection yourself.
 
 ### 3. Run Onboarding Checks
 
 ```powershell
 python -m memorycollector.cli onboarding --source-provider chatgpt --target-provider gemini --target-provider deepseek
 python -m memorycollector.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs
+python -m memorycollector.cli find-browser
 python -m memorycollector.cli cdp-status
+python -m memorycollector.cli check-logins --provider chatgpt --provider gemini --provider deepseek
 python -m memorycollector.cli integrations
 python -m memorycollector.cli collect-integration --connector github --query memory
 ```
@@ -145,6 +175,7 @@ Important modules:
 - `src/memorycollector/provider_profiles.py`: provider URL, selectors, capabilities, status, onboarding, and settings import metadata.
 - `src/memorycollector/memory_normalization.py`: Pure Memory Package generation and noise filtering.
 - `src/memorycollector/onboarding.py`: setup and migration checklist builder.
+- `src/memorycollector/automation/jobs.py`: serializable job progress for UI polling.
 - `src/memorycollector/integrations/`: external app/web/MCP-ready connectors, including a local GitHub connector.
 - `src/memorycollector/connectors/cdp.py`: trusted Chrome CDP connector.
 - `src/memorycollector/connectors/web.py`: Playwright persistent-profile connector.
@@ -208,6 +239,8 @@ python -m memorycollector.cli collect-integration --connector github --query mem
 
 The API exposes the same boundary through `GET /api/integrations` and `POST /api/integrations/{connector_id}/collect`.
 
+Default MCP-ready scaffold connectors currently include GitHub, Slack, LinkedIn, Notion, Google Drive, and Calendar. GitHub can collect local git metadata today; the others return setup records until the user wires the corresponding MCP server or API adapter. This keeps the product boundary pointed at full digital-world memory without fabricating external data.
+
 ## Development
 
 Run focused tests while changing provider architecture:
@@ -229,6 +262,8 @@ Run packaging sanity check:
 ```
 
 ## Startup Scripts
+
+MemoryCollector is now primarily an agent-mounted CLI workflow. The scripts below are optional local UI conveniences, not the recommended migration path for Claude Code, Codex, Copilot, or other agents.
 
 ```powershell
 .\open_memorycollector.ps1

@@ -35,7 +35,7 @@ class FakeElementLocator:
         if self.page.fail_all_waits:
             raise RuntimeError("not found")
         self.page.clicked_selectors.append(self.selector)
-        if "send" in self.selector:
+        if "send" in self.selector.lower() and not getattr(self.page, "button_click_does_not_submit", False):
             self.page.submitted = True
 
     def fill(self, text: str):
@@ -56,6 +56,8 @@ class FakeElementLocator:
 
     def inner_text(self, timeout: int = 0) -> str:
         if self.selector in {"main", "[role='main']", "body"}:
+            if getattr(self.page, "conversation_includes_draft", False) and self.page.input_text and not self.page.submitted:
+                return self.page.before_text + "\n" + self.page.input_text
             if self.page.submitted and not self.page.emit_new_answer:
                 return self.page.before_text + "\n" + getattr(self.page, "conversation_delta", "user submitted prompt")
             if self.page.ticks < 5 or not self.page.emit_new_answer:
@@ -84,6 +86,8 @@ class FakeCdpPage:
         self.input_text = ""
         self.pressed_keys: list[str] = []
         self.clicked_selectors: list[str] = []
+        self.button_click_does_not_submit = False
+        self.conversation_includes_draft = False
 
     def locator(self, selector: str):
         return FakeElementLocator(self, selector)
@@ -213,6 +217,16 @@ class FakeInputBox:
 
     def inner_text(self, timeout: int = 0) -> str:
         return self.text
+
+
+class DraftEchoInputBox(FakeInputBox):
+    def __init__(self, page: FakeCdpPage):
+        super().__init__()
+        self.page = page
+
+    def fill(self, text: str):
+        super().fill(text)
+        self.page.input_text = text
 
 
 def test_cdp_wait_for_latest_answer_ignores_old_assistant_text(monkeypatch):
@@ -351,6 +365,36 @@ def test_cdp_fill_and_submit_raises_when_prompt_is_not_submitted():
         _fill_and_submit(page, input_box, "memory transfer prompt")
 
     assert input_box.pressed_keys == ["Enter"]
+
+
+def test_cdp_fill_and_submit_skips_enter_fallback_for_gemini_and_claude(monkeypatch):
+    for provider_id in ["gemini", "claude"]:
+        page = FakeCdpPage()
+        page.fail_all_waits = True
+        page.emit_new_answer = False
+        input_box = FakeInputBox()
+        times = iter([0.0, 9.0])
+        monkeypatch.setattr(cdp.time, "monotonic", lambda: next(times, 100.0))
+
+        with pytest.raises(RuntimeError, match="submit"):
+            _fill_and_submit(page, input_box, "memory transfer prompt", provider_id)
+
+        assert input_box.pressed_keys == []
+
+
+def test_cdp_fill_and_submit_does_not_treat_draft_text_as_submission(monkeypatch):
+    page = FakeCdpPage()
+    page.emit_new_answer = False
+    page.button_click_does_not_submit = True
+    page.conversation_includes_draft = True
+    input_box = DraftEchoInputBox(page)
+    monkeypatch.setattr(cdp.time, "monotonic", lambda: page.now)
+
+    with pytest.raises(RuntimeError, match="submit"):
+        _fill_and_submit(page, input_box, "memory transfer prompt", "gemini")
+
+    assert page.clicked_selectors
+    assert input_box.pressed_keys == []
 
 
 def test_cdp_inject_prompt_requires_new_assistant_ack(monkeypatch):

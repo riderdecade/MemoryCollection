@@ -1,16 +1,24 @@
-# CDP Debug Chrome Workflow
+# CDP Debug Browser Workflow
 
 Use this workflow when web LLM providers reject automation profiles or require login, CAPTCHA, MFA, or trusted-device checks.
 
 ## Recommended Startup
 
-Use the bundled launcher from the MemoryCollector repo root:
+Use the bundled launcher from the MemoryCollector repo root.
+
+macOS/Linux:
+
+```bash
+./skills/memorycollector-skill/scripts/start_debug_chrome.sh
+```
+
+Windows:
 
 ```powershell
 .\skills\memorycollector-skill\scripts\start_debug_chrome.ps1
 ```
 
-The launcher explicitly quotes the `--user-data-dir` value before passing it through `Start-Process -ArgumentList`. This is required because `Start-Process` can still split an argument value that contains spaces. The launcher handles paths such as:
+Both launchers auto-detect Chromium-family browsers. The PowerShell launcher explicitly quotes the `--user-data-dir` value before passing it through `Start-Process -ArgumentList`. This is required because `Start-Process` can still split an argument value that contains spaces. The launcher handles paths such as:
 
 ```text
 C:\Users\<username>\AppData\Local\Google\Chrome\User Data
@@ -22,7 +30,7 @@ The default profile directory is:
 runtime\debug-chrome-profile
 ```
 
-This is intentionally separate from the user's ordinary Chrome profile. The user logs into each model provider once in this debug profile, then agents reuse that trusted login state through CDP.
+This is intentionally separate from the user's ordinary browser profile. The user logs into each model provider once in this debug profile, then agents reuse that trusted login state through CDP.
 
 ## Why Not Default Directly To Chrome Default
 
@@ -81,6 +89,8 @@ MemoryCollector also exposes shell-friendly CDP commands for Claude Code, Codex 
 
 ```powershell
 python -m memorycollector.cli cdp-status
+python -m memorycollector.cli find-browser
+python -m memorycollector.cli check-logins --provider gemini --provider chatgpt --provider deepseek
 python -m memorycollector.cli cdp-open --provider gemini
 python -m memorycollector.cli cdp-collect --store data/memory_store.json --provider gemini --raw-file runtime/agent_runs/gemini_memory.md --tag agent-assisted --tag cdp-debug-chrome
 python -m memorycollector.cli snapshots --store data/memory_store.json
@@ -105,7 +115,7 @@ with sync_playwright() as p:
 
 ## Provider Flow
 
-1. Start debug Chrome.
+1. Start debug browser.
 2. Open ChatGPT, Gemini, Claude, or DeepSeek in that browser.
 3. Let the user complete login and checks manually.
 4. Verify the chat input exists.

@@ -13,6 +13,7 @@ from memorycollector.automation.collector import (
     build_transfer_package_from_snapshot,
     validate_complete_responses,
 )
+from memorycollector.browser_detect import check_provider_logins, find_browser, list_available_browsers
 from memorycollector.connectors.cdp import DEFAULT_CDP_ENDPOINT, CdpAutomationConnector
 from memorycollector.agent_tasks import build_agent_task
 from memorycollector.captures import render_capture_markdown
@@ -42,6 +43,7 @@ from memorycollector.transfer import build_settings_import_text, build_transfer_
 from memorycollector.transports import OpenCliTransport, TransportAttempt, choose_transport
 from memorycollector.verification import (
     VerificationResult,
+    default_chrome_path,
     has_blocking_failures,
     verify_cdp_endpoint,
     verify_environment,
@@ -69,7 +71,7 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--endpoint", default=DEFAULT_CDP_ENDPOINT)
     doctor.add_argument(
         "--chrome-path",
-        default=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        default=default_chrome_path(),
     )
     doctor.add_argument("--skip-cdp", action="store_true", default=False)
 
@@ -166,8 +168,27 @@ def build_parser() -> argparse.ArgumentParser:
     verify_pipeline.add_argument("--prompt-file")
     verify_pipeline.add_argument(
         "--chrome-path",
-        default=r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        default=default_chrome_path(),
     )
+
+    find_browser_parser = subparsers.add_parser("find-browser")
+    find_browser_parser.add_argument(
+        "--list-all",
+        action="store_true",
+        help="List every installed Chromium-family browser instead of only the top-priority one.",
+    )
+
+    check_logins = subparsers.add_parser("check-logins")
+    check_logins.add_argument("--endpoint", default=DEFAULT_CDP_ENDPOINT)
+    check_logins.add_argument(
+        "--provider",
+        action="append",
+        required=True,
+        help="Provider id to check; pass multiple times for source and targets.",
+    )
+    check_logins.add_argument("--settle-seconds", type=float, default=5.0)
+    check_logins.add_argument("--max-wait-seconds", type=float, default=15.0)
+    check_logins.add_argument("--poll-interval-seconds", type=float, default=1.0)
 
     return parser
 
@@ -471,6 +492,40 @@ def main(argv: list[str] | None = None) -> int:
             for result in results:
                 print(_format_verification_result(result))
             return 1 if has_blocking_failures(results) else 0
+
+        if args.command == "find-browser":
+            if args.list_all:
+                browsers = list_available_browsers()
+                if not browsers:
+                    print("NO_BROWSER_FOUND", file=sys.stderr)
+                    return 1
+                for browser in browsers:
+                    print(f"name={browser.name}\tpath={browser.path}\tprofile={browser.profile_dir}")
+                return 0
+            browser = find_browser()
+            if browser is None:
+                print("NO_BROWSER_FOUND", file=sys.stderr)
+                return 1
+            print(f"name={browser.name}")
+            print(f"path={browser.path}")
+            print(f"profile={browser.profile_dir}")
+            return 0
+
+        if args.command == "check-logins":
+            statuses = check_provider_logins(
+                args.endpoint,
+                args.provider,
+                settle_seconds=args.settle_seconds,
+                max_wait_seconds=args.max_wait_seconds,
+                poll_interval_seconds=args.poll_interval_seconds,
+            )
+            has_missing_login = False
+            for provider_id in args.provider:
+                status = statuses.get(provider_id, "unknown")
+                print(f"{provider_id}\t{status}")
+                if status != "likely_logged_in":
+                    has_missing_login = True
+            return 1 if has_missing_login else 0
     except (RuntimeError, ValueError) as error:
         print(str(error), file=sys.stderr)
         return 1
@@ -564,6 +619,33 @@ def _migrate_fresh(args) -> int:
         collection_report: CollectionReport | None = None
         collection_started_at = datetime.now(timezone.utc).isoformat()
         logger.emit("source_collect", "started", provider_id=args.source_provider, transport=selected_transport)
+
+        def persist_raw_partial(partial_responses, partial_report, completed_at: str) -> None:
+            raw_file.write_text(
+                _build_raw_capture_markdown(
+                    provider_id=args.source_provider,
+                    responses=partial_responses,
+                    selected_transport=selected_transport,
+                    migration_run_id=migration_run_id,
+                    question_pack_id=question_pack.id,
+                    question_pack_version=question_pack.version,
+                    collection_started_at=collection_started_at,
+                    collection_completed_at=completed_at,
+                    collection_report=partial_report,
+                ),
+                encoding="utf-8",
+            )
+            logger.emit(
+                "source_collect",
+                "raw_persisted",
+                provider_id=args.source_provider,
+                raw_file=raw_file.as_posix(),
+                completed_question_count=sum(
+                    1 for response in partial_responses if getattr(response, "status", "") == "completed"
+                ),
+                expected_question_count=len(question_pack.questions),
+            )
+
         if selected_transport == "opencli":
             responses = opencli_transport.collect_question_pack(args.source_provider, question_pack.questions)
             collection_report = _collection_report_for(
@@ -571,6 +653,7 @@ def _migrate_fresh(args) -> int:
                 responses,
                 getattr(opencli_transport, "last_collection_report", None),
             )
+            persist_raw_partial(responses, collection_report, datetime.now(timezone.utc).isoformat())
             try:
                 validate_complete_responses(question_pack.questions, responses)
             except ValueError as error:
@@ -595,6 +678,7 @@ def _migrate_fresh(args) -> int:
                     responses,
                     getattr(get_cdp_connector(), "last_collection_report", None),
                 )
+                persist_raw_partial(responses, collection_report, datetime.now(timezone.utc).isoformat())
                 validate_complete_responses(question_pack.questions, responses)
         else:
             responses = get_cdp_connector().collect_question_pack(args.source_provider, question_pack.questions)
@@ -603,6 +687,7 @@ def _migrate_fresh(args) -> int:
                 responses,
                 getattr(get_cdp_connector(), "last_collection_report", None),
             )
+            persist_raw_partial(responses, collection_report, datetime.now(timezone.utc).isoformat())
             validate_complete_responses(question_pack.questions, responses)
         collection_completed_at = datetime.now(timezone.utc).isoformat()
         logger.emit(
@@ -689,9 +774,10 @@ def _migrate_fresh(args) -> int:
         raw_text = raw_file.read_text(encoding="utf-8")
         raw_text = _append_settings_memory_section(raw_text, settings_result)
         raw_file.write_text(raw_text, encoding="utf-8")
+        settings_status = "completed" if settings_result.get("ok") else "skipped" if settings_result.get("unsupported") else "failed"
         logger.emit(
             "source_settings",
-            "completed" if settings_result.get("ok") else "failed",
+            settings_status,
             provider_id=args.source_provider,
             ok=bool(settings_result.get("ok")),
             checked_entries=list(settings_result.get("checked_entries") or []),
@@ -1073,6 +1159,8 @@ def _extract_source_settings_memory(opencli_transport, provider_id: str) -> dict
     result.setdefault("checked_entries", [])
     result.setdefault("message", "")
     result.setdefault("source", f"{provider_id}_settings")
+    if not result.get("ok") and "not implemented" in str(result.get("message", "")).lower():
+        result.setdefault("unsupported", True)
     return result
 
 
@@ -1089,6 +1177,7 @@ def _unsupported_source_settings_result(provider_id: str, message: str) -> dict:
         "checked_entries": checked_entries,
         "entries": [],
         "message": message,
+        "unsupported": True,
     }
 
 

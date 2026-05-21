@@ -130,14 +130,31 @@ def build_snapshot_from_automation(
 
 
 def build_derived_memory_package_from_snapshot(snapshot: MemorySnapshot) -> str:
-    transfer_package = build_transfer_package_from_snapshot(snapshot)
-    return transfer_package.replace("# Transfer Package", "# Derived Memory Package", 1)
+    normalized_memory = snapshot.metadata.get("normalized_memory")
+    if not isinstance(normalized_memory, dict):
+        normalized_memory = {}
+    raw_turns = snapshot.metadata.get("raw_turns")
+    responses = [
+        AutomationResponse(
+            question_id=str(item.get("question_id", "")),
+            question_text=str(item.get("question_text", "")),
+            answer_text=str(item.get("answer_text", "")),
+            status="completed",
+            captured_at=str(item.get("captured_at", snapshot.created_at)),
+        )
+        for item in (raw_turns or [])
+        if isinstance(item, dict)
+    ]
+    return _render_memory_package(
+        provider_id=snapshot.source_provider,
+        question_pack_id=str(snapshot.metadata.get("question_pack_id", "")),
+        created_at=snapshot.created_at,
+        normalized_memory=normalized_memory,
+        responses=responses,
+    )
 
 
 def build_transfer_package_from_snapshot(snapshot: MemorySnapshot) -> str:
-    pure_memory_package = snapshot.metadata.get("pure_memory_package")
-    if isinstance(pure_memory_package, str) and pure_memory_package.strip():
-        return pure_memory_package
     normalized_memory = snapshot.metadata.get("normalized_memory")
     if not isinstance(normalized_memory, dict):
         normalized_memory = {}

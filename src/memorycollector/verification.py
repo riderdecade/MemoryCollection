@@ -7,6 +7,7 @@ import shutil
 from urllib.error import URLError
 from urllib.request import urlopen
 
+from memorycollector.browser_detect import BROWSER_CANDIDATES
 from memorycollector.freshness import validate_snapshots_are_latest_in_store
 from memorycollector.models import MemorySnapshot
 from memorycollector.storage import JsonSnapshotStore
@@ -33,6 +34,19 @@ class VerificationResult:
     ok: bool
     detail: str
     required: bool = True
+
+
+def default_chrome_path() -> str:
+    system = platform.system()
+    for _name, paths_by_os, _profiles_by_os in BROWSER_CANDIDATES:
+        for candidate in paths_by_os.get(system, []):
+            if Path(candidate).exists():
+                return candidate
+    if system == "Darwin":
+        return "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    if system == "Linux":
+        return "/usr/bin/google-chrome"
+    return r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 
 
 def verify_environment(*, chrome_path: str | None = None, binary_finder=shutil.which) -> list[VerificationResult]:

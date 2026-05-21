@@ -2,7 +2,15 @@
 
 Use `MemoryCollectorSkill` in `skills/memorycollector-skill/` as the source of truth for web LLM memory migration tasks. Default to the CDP-first `migrate-fresh --transport cdp` workflow. OpenCLI is optional and should be used only for explicit OpenCLI runs or incremental provider settings helpers.
 
-For ChatGPT, Gemini, Claude, DeepSeek, and similar provider web pages, prefer a user-visible Chrome launched with Chrome DevTools Protocol:
+For ChatGPT, Gemini, Claude, DeepSeek, and similar provider web pages, prefer a user-visible Chromium-family browser launched with Chrome DevTools Protocol.
+
+macOS/Linux:
+
+```bash
+./skills/memorycollector-skill/scripts/start_debug_chrome.sh
+```
+
+Windows:
 
 ```powershell
 .\skills\memorycollector-skill\scripts\start_debug_chrome.ps1
@@ -24,6 +32,8 @@ Prefer these MemoryCollector commands before writing custom browser automation:
 
 ```powershell
 python -m memorycollector.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs
+python -m memorycollector.cli find-browser
+python -m memorycollector.cli check-logins --provider gemini --provider chatgpt --provider deepseek
 python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider gemini --target-provider chatgpt --target-provider deepseek --raw-dir runtime/agent_runs --transport cdp
 python -m memorycollector.cli cdp-status
 python -m memorycollector.cli cdp-open --provider gemini

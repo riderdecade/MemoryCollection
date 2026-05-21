@@ -12,6 +12,8 @@ class GitHubIntegrationConnector:
     connector_id = "github"
     display_name = "GitHub"
     capabilities = ("collect", "local_git", "mcp_ready")
+    status = "available"
+    notes = "Reads local git metadata now; can be upgraded to a GitHub MCP server or API connector."
 
     def __init__(
         self,

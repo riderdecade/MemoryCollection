@@ -1,4 +1,5 @@
 from fastapi.testclient import TestClient
+import pytest
 
 from memorycollector.app import create_app
 from memorycollector.automation.jobs import AutomationResponse
@@ -177,11 +178,14 @@ def test_browser_open_and_automation_job_flow(tmp_path):
     assert job["status"] == "completed"
     assert job["snapshot_id"]
     assert job["completed_questions"] >= 6
+    assert job["progress"]["percent"] == 100
+    assert job["progress"]["stage"] == "completed"
 
     status_response = client.get(f"/api/automation/jobs/{job['id']}")
 
     assert status_response.status_code == 200
     assert status_response.json()["job"]["snapshot_id"] == job["snapshot_id"]
+    assert status_response.json()["job"]["progress"]["label"] == "Completed"
 
     snapshots_response = client.get("/api/snapshots")
     snapshots = snapshots_response.json()["snapshots"]
@@ -243,6 +247,35 @@ def test_migration_endpoint_collects_deepseek_and_injects_chatgpt_and_gemini(tmp
     snapshots_response = client.get("/api/snapshots")
     snapshots = snapshots_response.json()["snapshots"]
     assert any(item["id"] == snapshot["id"] for item in snapshots)
+
+
+@pytest.mark.parametrize(
+    ("source_provider", "target_providers"),
+    [
+        ("gemini", ["chatgpt", "deepseek"]),
+        ("chatgpt", ["gemini", "deepseek"]),
+    ],
+)
+def test_migration_endpoint_supports_primary_bidirectional_flows(tmp_path, source_provider, target_providers):
+    automation_connector = FakeAutomationConnector()
+    client = _client(tmp_path, automation_connector=automation_connector)
+
+    response = client.post(
+        "/api/migrations",
+        json={
+            "source_provider": source_provider,
+            "target_providers": target_providers,
+            "question_pack_id": "full_memory",
+        },
+    )
+
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["snapshot"]["source_provider"] == source_provider
+    assert [target["provider_id"] for target in payload["targets"]] == target_providers
+    assert all(target["ok"] is True for target in payload["targets"])
+    assert automation_connector.collected_provider == source_provider
+    assert automation_connector.injected_providers == target_providers
 
 
 def test_agent_task_endpoint_returns_trusted_browser_workflow(tmp_path):

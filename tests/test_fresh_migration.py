@@ -699,7 +699,6 @@ def test_browser_input_ready_for_next_prompt_checks_textbox_and_send_state():
 def test_opencli_transport_injects_deepseek_prompt_via_browser_in_chunks():
     calls = []
     typed_value = {"text": ""}
-    clipboard_chunks = []
     typed_value = {"text": ""}
     main_html_responses = [
         "<main><div>新聊天</div></main>",

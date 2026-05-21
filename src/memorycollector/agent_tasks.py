@@ -15,7 +15,7 @@ def build_agent_task(
     source_name = provider_name(source_provider)
     questions = [question.model_dump(mode="json") for question in pack.questions]
     steps = [
-        "Start or verify the CDP debug Chrome with skills/memorycollector-skill/scripts/start_debug_chrome.ps1.",
+        "Start or verify the CDP debug browser with skills/memorycollector-skill/scripts/start_debug_chrome.sh on macOS/Linux or start_debug_chrome.ps1 on Windows.",
         "Run the CDP-first migrate-fresh command with --transport cdp for the default path.",
         "Run python -m memorycollector.cli cdp-status and confirm Chrome is listening on 127.0.0.1:9222.",
         f"Run python -m memorycollector.cli cdp-collect for {source_name}; it opens a new source chat, asks every question, saves the UTF-8 capture file, and stores the snapshot only after complete extraction.",
@@ -35,8 +35,9 @@ Rules:
 - Prefer the CDP-first `migrate-fresh --transport cdp` command before lower-level CDP commands.
 - Use already-opened, trusted browser pages or tabs whenever available.
 - Prefer the repo's CLI commands over handwritten Playwright snippets when running from Claude Code or Codex.
-- Start debug Chrome with: ./skills/memorycollector-skill/scripts/start_debug_chrome.ps1
+- Start debug browser with: ./skills/memorycollector-skill/scripts/start_debug_chrome.sh (macOS/Linux) or .\\skills\\memorycollector-skill\\scripts\\start_debug_chrome.ps1 (Windows)
 - Verify it with: python -m memorycollector.cli cdp-status
+- Optionally check login readiness with: python -m memorycollector.cli check-logins --provider {source_provider}{''.join(f' --provider {provider_id}' for provider_id in target_providers)}
 - Start a new chat inside each provider UI before asking questions or sending a handoff prompt.
 - Wait for complete extraction: all memory questions must be asked and answered before building or injecting any prompt.
 - Watch the printed `pipeline_log=<path>` JSONL file; `source_question` events show question id, round, status, and short details without raw answers.
@@ -58,7 +59,7 @@ Provider: <provider name>
 Page: <visible page or URL>
 What the user must do: complete login, CAPTCHA, MFA, suspicious-login confirmation, account selection, or any provider trust check.
 Why: provider trust checks must be completed by the user; the agent must not ask for passwords or bypass verification.
-How to continue: reply "done" after the normal chat input is visible in the debug Chrome, then rerun the same MemoryCollector command.
+How to continue: reply "done" after the normal chat input is visible in the debug browser, then rerun the same MemoryCollector command.
 
 Source provider:
 - {source_name} ({source_provider})
@@ -71,14 +72,14 @@ Memory questions to ask in the source provider's new chat:
 
 Recommended Claude Code / Codex command flow:
 
-1. Run the CDP-first fresh migration. This attaches to debug Chrome, writes a timestamped UTF-8 raw capture, records a JSONL pipeline log, builds fresh prompt files, and injects into new target chats:
+1. Run the CDP-first fresh migration. This attaches to the debug browser, writes a timestamped UTF-8 raw capture, records a JSONL pipeline log, builds fresh prompt files, and injects into new target chats:
     python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider {source_provider} {''.join(f' --target-provider {provider_id}' for provider_id in target_providers)} --raw-dir runtime/agent_runs --transport cdp
 
 Separate CDP command flow if you need to run the phases manually:
 
 1. Verify CDP:
     python -m memorycollector.cli cdp-status
-2. If needed, open the source provider in the debug Chrome:
+2. If needed, open the source provider in the debug browser:
     python -m memorycollector.cli cdp-open --provider {source_provider}
 3. Collect source memory through CDP and save it:
     python -m memorycollector.cli cdp-collect --store data/memory_store.json --provider {source_provider} --raw-file runtime/agent_runs/{source_provider}_memory.md --tag cdp-debug-chrome

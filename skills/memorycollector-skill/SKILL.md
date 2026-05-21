@@ -5,7 +5,7 @@ description: Use when migrating memory or continuity between web LLM providers s
 
 # MemoryCollectorSkill
 
-MemoryCollectorSkill is the single source of truth for agent-assisted web LLM memory migration. Use the MemoryCollector CLI for snapshots and prompt generation. The default workflow is CDP-first: attach to a user-visible Chrome DevTools Protocol browser, record a JSONL pipeline trace, use OpenCLI only for explicit OpenCLI transport or incremental provider settings helpers, and use manual help only for provider trust checks.
+MemoryCollectorSkill is the single source of truth for agent-assisted web LLM memory migration. Use the MemoryCollector CLI for snapshots and prompt generation. The default workflow is CDP-first: attach to a user-visible Chromium-family browser through Chrome DevTools Protocol, record a JSONL pipeline trace, use OpenCLI only for explicit OpenCLI transport or incremental provider settings helpers, and use manual help only for provider trust checks.
 
 ## Core Rule
 
@@ -17,7 +17,15 @@ python -m memorycollector.cli migrate-fresh --store data/memory_store.json --sou
 
 This command writes readable UTF-8 raw captures under `runtime/agent_runs/`, stores a fresh snapshot in `data/memory_store.json`, builds target prompt metadata, injects only into a new chat, waits for a new assistant acknowledgement from each CDP target, and asks the target provider to save durable memory or long-term personalization where available.
 
-Start a CDP-connected debug Chrome before the run:
+Start a CDP-connected debug browser before the run:
+
+macOS/Linux:
+
+```bash
+./skills/memorycollector-skill/scripts/start_debug_chrome.sh
+```
+
+Windows:
 
 ```powershell
 .\skills\memorycollector-skill\scripts\start_debug_chrome.ps1
@@ -33,7 +41,9 @@ When running from Claude Code, Codex CLI, GitHub Copilot, or another shell-first
 
 ```powershell
 python -m memorycollector.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs
+python -m memorycollector.cli find-browser
 python -m memorycollector.cli cdp-status
+python -m memorycollector.cli check-logins --provider gemini --provider chatgpt --provider deepseek
 python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider gemini --target-provider chatgpt --target-provider deepseek --raw-dir runtime/agent_runs --transport cdp
 python -m memorycollector.cli cdp-open --provider gemini
 python -m memorycollector.cli cdp-collect --store data/memory_store.json --provider gemini --raw-file runtime/agent_runs/gemini_memory.md --tag agent-assisted --tag cdp-debug-chrome
@@ -43,15 +53,16 @@ python -m memorycollector.cli cdp-inject --store data/memory_store.json --snapsh
 python -m memorycollector.cli memory-records --store data/memory_store.json
 ```
 
-Do not default to MemoryCollector's Playwright-managed persistent browser profile for mainstream web LLMs when login, CAPTCHA, MFA, or suspicious-device checks matter. That profile often appears as a new device. A visible debug Chrome lets the user complete provider trust checks manually, then lets the agent operate the same trusted browser via CDP.
+Do not default to MemoryCollector's Playwright-managed persistent browser profile for mainstream web LLMs when login, CAPTCHA, MFA, or suspicious-device checks matter. That profile often appears as a new device. A visible debug browser lets the user complete provider trust checks manually, then lets the agent operate the same trusted browser via CDP.
 
 ## Workflow
 
-1. Start or verify the debug Chrome on `127.0.0.1:9222`.
+1. Start or verify the debug browser on `127.0.0.1:9222`.
 2. Run `python -m memorycollector.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs`. OpenCLI may be `ok=false required=false`; that is acceptable for the base CDP path.
-3. Open each provider page inside that debug Chrome.
+3. Open each provider page inside that debug browser.
 4. Ask the user to complete login, CAPTCHA, MFA, or provider verification manually when needed.
-5. Prefer `python -m memorycollector.cli migrate-fresh --transport cdp` for source extraction and target injection.
+5. Run `python -m memorycollector.cli check-logins --provider <source> --provider <target>` when the agent needs a quick readiness probe.
+6. Prefer `python -m memorycollector.cli migrate-fresh --transport cdp` for source extraction and target injection.
 6. Save the combined UTF-8 markdown under `runtime/agent_runs/`.
 7. Wait for complete extraction: all questions in the source question pack must be asked and answered before any prompt is built or injected. Do not save a partial extraction as the migration source.
 8. Save the source snapshot with `cdp-collect` or `python -m memorycollector.cli save-capture` when doing manual fallback.
@@ -94,8 +105,10 @@ python -m memorycollector.cli providers
 python -m memorycollector.cli question-packs
 python -m memorycollector.cli agent-task --source-provider gemini --target-provider chatgpt --target-provider deepseek
 python -m memorycollector.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs
+python -m memorycollector.cli find-browser
 python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider gemini --target-provider chatgpt --target-provider deepseek --raw-dir runtime/agent_runs --transport cdp
 python -m memorycollector.cli cdp-status
+python -m memorycollector.cli check-logins --provider gemini --provider chatgpt --provider deepseek
 python -m memorycollector.cli cdp-open --provider gemini
 python -m memorycollector.cli cdp-collect --store data/memory_store.json --provider gemini --raw-file runtime/agent_runs/gemini_memory.md --tag agent-assisted --tag cdp-debug-chrome
 python -m memorycollector.cli snapshots --store data/memory_store.json

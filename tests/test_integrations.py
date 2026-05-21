@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from memorycollector.integrations import GitHubIntegrationConnector, IntegrationRecord, IntegrationRegistry, NullIntegrationConnector
+from memorycollector.integrations import GitHubIntegrationConnector, IntegrationRecord, IntegrationRegistry, McpIntegrationConnector, NullIntegrationConnector
 
 
 @dataclass
@@ -52,6 +52,33 @@ def test_default_registry_exposes_github_mcp_ready_connector():
 
     assert connector.display_name == "GitHub"
     assert "mcp_ready" in connector.capabilities
+
+
+def test_default_registry_exposes_digital_world_mcp_scaffolds():
+    registry = IntegrationRegistry.with_defaults()
+
+    connector_ids = {connector.connector_id for connector in registry.list()}
+
+    assert {"github", "slack", "linkedin", "notion"}.issubset(connector_ids)
+    assert registry.get("slack").capabilities == ("collect", "mcp_ready", "requires_mcp_server")
+    metadata = {item["connector_id"]: item for item in registry.list_metadata()}
+    assert metadata["notion"]["status"] == "scaffold"
+
+
+def test_mcp_integration_connector_returns_configuration_stub_record():
+    connector = McpIntegrationConnector(
+        connector_id="slack",
+        display_name="Slack",
+        server_hint="Configure a Slack MCP server to collect workspace memory.",
+    )
+
+    records = connector.collect(query="memory")
+
+    assert len(records) == 1
+    assert records[0].source_id == "slack"
+    assert records[0].record_id == "slack-mcp-setup"
+    assert records[0].metadata["status"] == "needs_mcp_server"
+    assert records[0].metadata["query"] == "memory"
 
 
 def test_github_connector_collects_local_repo_summary_with_injected_runner(tmp_path):

@@ -2,7 +2,15 @@
 
 Use `MemoryCollectorSkill` from `skills/memorycollector-skill/` as the source of truth. This wrapper adapts the same workflow for Claude Code. Default to the CDP-first `migrate-fresh --transport cdp` workflow. Use OpenCLI only for explicit OpenCLI runs or legacy fallback helpers.
 
-Default browser workflow uses Chrome launched with `--remote-debugging-port=9222`:
+Default browser workflow uses a Chromium-family browser launched with `--remote-debugging-port=9222`.
+
+macOS/Linux:
+
+```bash
+./skills/memorycollector-skill/scripts/start_debug_chrome.sh
+```
+
+Windows:
 
 ```powershell
 .\skills\memorycollector-skill\scripts\start_debug_chrome.ps1
@@ -24,6 +32,8 @@ Prefer the built-in commands when running from Claude Code:
 
 ```powershell
 python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider gemini --target-provider chatgpt --target-provider deepseek --raw-dir runtime/agent_runs --transport cdp
+python -m memorycollector.cli find-browser
+python -m memorycollector.cli check-logins --provider gemini --provider chatgpt --provider deepseek
 python -m memorycollector.cli cdp-status
 python -m memorycollector.cli cdp-open --provider gemini
 python -m memorycollector.cli cdp-collect --store data/memory_store.json --provider gemini --raw-file runtime/agent_runs/gemini_memory.md --tag agent-assisted --tag cdp-debug-chrome

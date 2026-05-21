@@ -1,6 +1,6 @@
 # MemoryCollector Agent Guide
 
-Use `MemoryCollectorSkill` in `skills/memorycollector-skill/` as the source of truth for web memory migration tasks. The default workflow is CDP-first: attach to a visible Chrome debug session, record a JSONL pipeline trace, use OpenCLI only for explicit OpenCLI runs or incremental provider settings helpers, and use manual help only for provider trust checks.
+Use `MemoryCollectorSkill` in `skills/memorycollector-skill/` as the source of truth for web memory migration tasks. The default workflow is CDP-first: attach to a visible Chromium-family debug session, record a JSONL pipeline trace, use OpenCLI only for explicit OpenCLI runs or incremental provider settings helpers, and use manual help only for provider trust checks.
 
 Primary scenario:
 
@@ -12,12 +12,12 @@ Primary scenario:
 
 Minimum machine setup before an agent starts:
 
-- Windows machine with Python `3.11+`
+- Windows, macOS, or Linux machine with Python `3.11+`
 - writable repo checkout so `data/` and `runtime/` can be created and updated
-- Google Chrome installed; default helper path is `C:\Program Files\Google\Chrome\Application\chrome.exe`
+- a Chromium-family browser installed; `python -m memorycollector.cli find-browser` checks Chrome, Edge, Brave, Arc, Vivaldi, Opera, and Chromium
 - `opencli` available in `PATH` only when using optional settings export/import helpers or explicit OpenCLI transport
 - local environment prepared with `.\scripts\setup_env.ps1`
-- visible debug Chrome started with `.\skills\memorycollector-skill\scripts\start_debug_chrome.ps1`
+- visible debug browser started with `./skills/memorycollector-skill/scripts/start_debug_chrome.sh` on macOS/Linux or `.\skills\memorycollector-skill\scripts\start_debug_chrome.ps1` on Windows
 - user already logged in to the source and target providers in that trusted browser session
 - user ready to complete MFA, CAPTCHA, suspicious-login checks, and account selection when `USER_ACTION_REQUIRED` appears
 
@@ -25,6 +25,8 @@ Before migration, run:
 
 ```powershell
 python -m memorycollector.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs
+python -m memorycollector.cli find-browser
+python -m memorycollector.cli check-logins --provider gemini --provider chatgpt --provider deepseek
 ```
 
 OpenCLI may be `ok=false required=false`; that is not a blocker for the base CDP path.
@@ -44,7 +46,7 @@ Guidelines:
 
 1. Prefer `python -m memorycollector.cli migrate-fresh --transport cdp` for default workflows. It writes readable UTF-8 raw captures under `runtime/agent_runs/`, merges ChatGPT settings memories when the source provider is ChatGPT and OpenCLI can read them, and attempts Gemini settings import through CDP when the target provider is Gemini.
 2. Use `python -m memorycollector.cli agent-task` or `POST /api/agent/tasks` when another agent needs step-by-step instructions.
-3. Start debug Chrome with `.\skills\memorycollector-skill\scripts\start_debug_chrome.ps1`.
+3. Start debug browser with `./skills/memorycollector-skill/scripts/start_debug_chrome.sh` on macOS/Linux or `.\skills\memorycollector-skill\scripts\start_debug_chrome.ps1` on Windows.
 4. Verify `http://127.0.0.1:9222/json/version`, then attach with `connect_over_cdp`.
 5. For shell-first agents, prefer `migrate-fresh`, `cdp-status`, `cdp-open`, `cdp-collect`, and `cdp-inject` instead of writing custom Playwright snippets.
 6. Operate provider pages in that visible debug Chrome when interacting with web LLMs.

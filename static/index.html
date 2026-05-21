@@ -34,6 +34,10 @@
             <i data-lucide="badge-check"></i>
             <span>Prepare</span>
           </button>
+          <button class="secondary-button" id="runAutomationButton" type="button">
+            <i data-lucide="play"></i>
+            <span>Run Capture</span>
+          </button>
           <button class="primary-button" id="createAgentTaskButton" type="button">
             <i data-lucide="list-checks"></i>
             <span>Create Steps</span>
@@ -50,6 +54,16 @@
           <div id="migrationTargets" class="target-options"></div>
         </fieldset>
         <div class="migration-status" id="migrationStatus">Ready for trusted-browser agent steps</div>
+      </div>
+      <div class="progress-panel" id="migrationProgress" aria-live="polite">
+        <div class="progress-header">
+          <span id="migrationProgressLabel">Queued</span>
+          <strong id="migrationProgressPercent">0%</strong>
+        </div>
+        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="progress-fill" id="migrationProgressFill"></div>
+        </div>
+        <div class="progress-meta" id="migrationProgressMeta">0 of 0 steps</div>
       </div>
       <div class="onboarding-panel" id="onboardingPanel" hidden>
         <div class="command-box">

@@ -17,6 +17,9 @@ from memorycollector.provider_profiles import PROVIDER_URLS, get_provider_profil
 from memorycollector.question_packs import MemoryQuestion
 
 
+__all__ = ["PROVIDER_URLS", "WebAutomationConnector", "_open_new_chat_page", "_wait_for_input_box"]
+
+
 T = TypeVar("T")
 
 
@@ -70,21 +73,27 @@ class WebAutomationConnector:
         self,
         provider_id: ProviderId,
         questions: list[MemoryQuestion],
+        *,
+        progress_callback=None,
     ) -> list[AutomationResponse]:
-        return self._run_in_browser_thread(lambda: self._collect_question_pack(provider_id, questions))
+        return self._run_in_browser_thread(lambda: self._collect_question_pack(provider_id, questions, progress_callback=progress_callback))
 
     def _collect_question_pack(
         self,
         provider_id: ProviderId,
         questions: list[MemoryQuestion],
+        *,
+        progress_callback=None,
     ) -> list[AutomationResponse]:
-        return self._with_live_context(lambda context: self._collect_question_pack_in_context(context, provider_id, questions))
+        return self._with_live_context(lambda context: self._collect_question_pack_in_context(context, provider_id, questions, progress_callback=progress_callback))
 
     def _collect_question_pack_in_context(
         self,
         context,
         provider_id: ProviderId,
         questions: list[MemoryQuestion],
+        *,
+        progress_callback=None,
     ) -> list[AutomationResponse]:
         page = _open_new_chat_page(context, provider_id)
         page.wait_for_timeout(1200)
@@ -92,7 +101,7 @@ class WebAutomationConnector:
         report = collect_with_retries(
             questions,
             lambda question, prompt_text, *, round_index: self._ask_question(page, prompt_text),
-            progress_callback=lambda event: _print_collection_progress("playwright", provider_id, event),
+            progress_callback=lambda event: _emit_collection_progress("playwright", provider_id, event, progress_callback),
         )
         self.last_collection_report = report
         return report.responses
@@ -280,6 +289,12 @@ def _print_collection_progress(transport: str, provider_id: ProviderId, event: d
         ),
         flush=True,
     )
+
+
+def _emit_collection_progress(transport: str, provider_id: ProviderId, event: dict[str, object], callback) -> None:
+    _print_collection_progress(transport, provider_id, event)
+    if callback is not None:
+        callback(event)
 
 
 def _is_closed_browser_error(error: Exception) -> bool:

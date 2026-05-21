@@ -4,6 +4,8 @@ const state = {
   snapshots: [],
   selectedSnapshotIds: new Set(),
   onboardingChecklist: null,
+  activeAutomationJobId: null,
+  progressPollId: null,
 };
 
 const elements = {
@@ -27,7 +29,13 @@ const elements = {
   copyAgentTaskButton: document.querySelector("#copyAgentTaskButton"),
   createOnboardingButton: document.querySelector("#createOnboardingButton"),
   createAgentTaskButton: document.querySelector("#createAgentTaskButton"),
+  runAutomationButton: document.querySelector("#runAutomationButton"),
   migrationStatus: document.querySelector("#migrationStatus"),
+  migrationProgress: document.querySelector("#migrationProgress"),
+  migrationProgressLabel: document.querySelector("#migrationProgressLabel"),
+  migrationProgressPercent: document.querySelector("#migrationProgressPercent"),
+  migrationProgressFill: document.querySelector("#migrationProgressFill"),
+  migrationProgressMeta: document.querySelector("#migrationProgressMeta"),
   onboardingPanel: document.querySelector("#onboardingPanel"),
   onboardingSteps: document.querySelector("#onboardingSteps"),
   migrationCommandOutput: document.querySelector("#migrationCommandOutput"),
@@ -121,6 +129,19 @@ function renderOnboardingChecklist() {
       `;
     })
     .join("");
+}
+
+function renderMigrationProgress(progress) {
+  const safeProgress = progress || { percent: 0, label: "Queued", completed: 0, total: 0, stage: "queued" };
+  const percentSource = progress ? progress.percent : safeProgress.percent;
+  const percent = Math.max(0, Math.min(100, Number(percentSource) || 0));
+  elements.migrationProgressLabel.textContent = safeProgress.label || safeProgress.stage || "Queued";
+  elements.migrationProgressPercent.textContent = `${percent}%`;
+  elements.migrationProgressFill.style.width = `${percent}%`;
+  elements.migrationProgressMeta.textContent = `${safeProgress.completed || 0} of ${safeProgress.total || 0} steps`;
+  const track = elements.migrationProgress.querySelector(".progress-track");
+  track.setAttribute("aria-valuenow", String(percent));
+  elements.migrationProgress.dataset.stage = safeProgress.stage || "queued";
 }
 
 function renderSnapshots() {
@@ -272,6 +293,38 @@ async function createOnboardingChecklist() {
   showToast("Checklist ready");
 }
 
+async function runAutomationCapture() {
+  const providerId = elements.automationProvider.value;
+  renderMigrationProgress({ percent: 1, stage: "running", label: `Starting ${providerName(providerId)} capture`, completed: 0, total: 0 });
+  elements.migrationStatus.textContent = `Running ${providerName(providerId)} capture`;
+  const data = await api("/api/automation/jobs", {
+    method: "POST",
+    body: JSON.stringify({
+      provider_id: providerId,
+      question_pack_id: "full_memory",
+    }),
+  });
+  state.activeAutomationJobId = data.job.id;
+  renderMigrationProgress(data.job.progress);
+  pollAutomationJob(data.job.id);
+}
+
+async function pollAutomationJob(jobId) {
+  window.clearTimeout(state.progressPollId);
+  const data = await api(`/api/automation/jobs/${jobId}`);
+  renderMigrationProgress(data.job.progress);
+  elements.migrationStatus.textContent = data.job.progress.label;
+  if (["completed", "failed", "waiting_for_login"].includes(data.job.status)) {
+    if (data.job.snapshot_id) {
+      state.selectedSnapshotIds.add(data.job.snapshot_id);
+      await loadSnapshots();
+    }
+    showToast(data.job.status === "completed" ? "Capture completed" : data.job.progress.label);
+    return;
+  }
+  state.progressPollId = window.setTimeout(() => pollAutomationJob(jobId).catch((error) => showToast(error.message)), 1000);
+}
+
 async function copyText(text, message) {
   if (!text.trim()) {
     showToast("Nothing to copy");
@@ -315,6 +368,7 @@ async function boot() {
     await loadProviders();
     await loadQuestionPacks();
     await loadSnapshots();
+    renderMigrationProgress();
   } catch (error) {
     elements.apiStatus.textContent = "Offline";
     elements.apiStatus.classList.add("error");
@@ -337,6 +391,7 @@ elements.copyMigrationCommandButton.addEventListener("click", () => copyText(ele
 elements.copyAgentTaskButton.addEventListener("click", () => copyText(elements.agentTaskOutput.value, "Agent task copied"));
 elements.createOnboardingButton.addEventListener("click", () => createOnboardingChecklist().catch((error) => showToast(error.message)));
 elements.createAgentTaskButton.addEventListener("click", () => createAgentTask().catch((error) => showToast(error.message)));
+elements.runAutomationButton.addEventListener("click", () => runAutomationCapture().catch((error) => showToast(error.message)));
 
 window.addEventListener("DOMContentLoaded", () => {
   if (window.lucide) {

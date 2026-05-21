@@ -4,7 +4,15 @@ These examples use placeholder providers and synthetic data. Do not paste real m
 
 ## CDP-First Migration
 
-Start a visible debug Chrome:
+Start a visible debug browser:
+
+macOS/Linux:
+
+```bash
+./skills/memorycollector-skill/scripts/start_debug_chrome.sh
+```
+
+Windows:
 
 ```powershell
 .\skills\memorycollector-skill\scripts\start_debug_chrome.ps1
@@ -14,6 +22,7 @@ Check the endpoint:
 
 ```powershell
 python -m memorycollector.cli cdp-status
+python -m memorycollector.cli check-logins --provider gemini --provider chatgpt --provider deepseek
 ```
 
 Run a fresh migration from Gemini to ChatGPT and DeepSeek:

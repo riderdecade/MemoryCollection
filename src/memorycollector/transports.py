@@ -10,7 +10,6 @@ import shutil
 import subprocess
 import time
 from typing import Callable
-from urllib.parse import urlparse
 
 from memorycollector.automation.jobs import AutomationResponse
 from memorycollector.extraction import CollectionReport, assess_answer_quality, collect_with_retries
@@ -170,6 +169,7 @@ class OpenCliTransport:
                 "entries": [],
                 "checked_entries": [],
                 "message": f"Settings memory extraction is not implemented for {provider_name(provider_id)}.",
+                "unsupported": True,
             }
 
         session = session_name or f"memorycollector-{provider_id}-settings"

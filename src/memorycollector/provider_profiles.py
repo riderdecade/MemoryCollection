@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import Literal
 
 
@@ -219,7 +219,7 @@ PROVIDER_PROFILES: dict[str, ProviderAutomationProfile] = {
         "https://claude.ai/new",
         automation_status="experimental",
         new_chat_selectors=("a[href='/new']", "button[aria-label='New chat']", "text=New chat"),
-        assistant_selectors=("[data-testid='chat-message']", "div[data-is-streaming]", "article"),
+        assistant_selectors=("div[data-is-streaming]",),
         notes="Profile exists for extension work; validate selectors before claiming production support.",
     ),
     "grok": _profile("grok", "Grok", "https://grok.com/", notes="Scaffold profile; validate DOM selectors before production use."),

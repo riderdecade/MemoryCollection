@@ -23,15 +23,15 @@ def build_onboarding_checklist(
         {
             "id": "install",
             "title": "Install MemoryCollector dependencies",
-            "detail": "Run .\\scripts\\setup_env.ps1 or install the package and Playwright manually.",
-            "command": ".\\scripts\\setup_env.ps1",
+            "detail": "Install the package and Playwright in the active Python environment. Windows users can run the helper script.",
+            "command": ".\\scripts\\setup_env.ps1  # Windows; macOS/Linux: python3 -m venv .venv && source .venv/bin/activate && pip install -e \".[dev]\" && playwright install chromium",
             "user_action": True,
         },
         {
             "id": "debug_chrome",
             "title": "Start trusted debug Chrome",
-            "detail": "Use the visible Chrome profile for login and provider trust checks.",
-            "command": ".\\skills\\memorycollector-skill\\scripts\\start_debug_chrome.ps1",
+            "detail": "Use a visible Chromium-family browser for login and provider trust checks.",
+            "command": "./skills/memorycollector-skill/scripts/start_debug_chrome.sh  # macOS/Linux; Windows: .\\skills\\memorycollector-skill\\scripts\\start_debug_chrome.ps1",
             "user_action": True,
         },
         {

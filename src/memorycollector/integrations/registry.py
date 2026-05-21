@@ -27,8 +27,38 @@ class IntegrationRegistry:
     @classmethod
     def with_defaults(cls) -> "IntegrationRegistry":
         from memorycollector.integrations.github import GitHubIntegrationConnector
+        from memorycollector.integrations.mcp import McpIntegrationConnector
 
-        return cls([GitHubIntegrationConnector()])
+        return cls(
+            [
+                GitHubIntegrationConnector(),
+                McpIntegrationConnector(
+                    connector_id="slack",
+                    display_name="Slack",
+                    server_hint="Configure a Slack MCP server to collect durable workspace memory from channels, threads, and saved messages.",
+                ),
+                McpIntegrationConnector(
+                    connector_id="linkedin",
+                    display_name="LinkedIn",
+                    server_hint="Configure a LinkedIn MCP server to collect profile, network, posts, and career context with user authorization.",
+                ),
+                McpIntegrationConnector(
+                    connector_id="notion",
+                    display_name="Notion",
+                    server_hint="Configure a Notion MCP server to collect workspace pages, project notes, docs, and personal knowledge bases.",
+                ),
+                McpIntegrationConnector(
+                    connector_id="google_drive",
+                    display_name="Google Drive",
+                    server_hint="Configure a Google Drive MCP server to collect document and folder context selected by the user.",
+                ),
+                McpIntegrationConnector(
+                    connector_id="calendar",
+                    display_name="Calendar",
+                    server_hint="Configure a calendar MCP server to collect meetings, plans, deadlines, and recurring commitments.",
+                ),
+            ]
+        )
 
 
 DEFAULT_INTEGRATION_REGISTRY = IntegrationRegistry.with_defaults()

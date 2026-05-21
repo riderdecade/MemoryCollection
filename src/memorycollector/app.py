@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import inspect
 import os
 import threading
 import time
@@ -41,6 +42,7 @@ def create_app(
     mount_static: bool = True,
     automation_connector=None,
     enable_shutdown: bool = True,
+    run_jobs_inline: bool = True,
 ) -> FastAPI:
     app = FastAPI(title="MemoryCollector", version="0.1.0")
     app.add_middleware(
@@ -183,20 +185,15 @@ def create_app(
             total_questions=len(pack.questions),
         )
         job_store.mark_running(job.id)
-        try:
-            responses = web_connector.collect_question_pack(request.provider_id, pack.questions)
-            for response in responses:
-                job_store.add_response(job.id, response)
-            validate_complete_responses(pack.questions, responses)
-            snapshot = build_snapshot_from_automation(request.provider_id, pack.id, responses)
-            store.save(snapshot)
-            job = job_store.mark_completed(job.id, snapshot_id=snapshot.id)
-        except ValueError as error:
-            job = job_store.mark_failed(job.id, str(error))
-        except RuntimeError as error:
-            job = job_store.mark_waiting_for_login(job.id, str(error))
-        except Exception as error:
-            job = job_store.mark_failed(job.id, f"{type(error).__name__}: {error}")
+        if run_jobs_inline:
+            job = _run_automation_job(job_store, store, web_connector, job.id, request.provider_id, pack)
+        else:
+            threading.Thread(
+                target=_run_automation_job,
+                args=(job_store, store, web_connector, job.id, request.provider_id, pack),
+                daemon=True,
+            ).start()
+            job = job_store.get(job.id)
         return {"job": job.model_dump(mode="json")}
 
     @app.post("/api/migrations", status_code=status.HTTP_201_CREATED)
@@ -250,7 +247,36 @@ def _delayed_exit() -> None:
     os._exit(0)
 
 
-app = create_app()
+app = create_app(run_jobs_inline=False)
+
+
+def _run_automation_job(job_store, store, web_connector, job_id: str, provider_id: str, pack):
+    try:
+        responses = _collect_question_pack_with_progress(
+            web_connector,
+            provider_id,
+            pack.questions,
+            progress_callback=lambda event: job_store.record_progress(job_id, event),
+        )
+        for response in responses:
+            job_store.add_response(job_id, response)
+        validate_complete_responses(pack.questions, responses)
+        snapshot = build_snapshot_from_automation(provider_id, pack.id, responses)
+        store.save(snapshot)
+        return job_store.mark_completed(job_id, snapshot_id=snapshot.id)
+    except ValueError as error:
+        return job_store.mark_failed(job_id, str(error))
+    except RuntimeError as error:
+        return job_store.mark_waiting_for_login(job_id, str(error))
+    except Exception as error:
+        return job_store.mark_failed(job_id, f"{type(error).__name__}: {error}")
+
+
+def _collect_question_pack_with_progress(web_connector, provider_id: str, questions: list, *, progress_callback):
+    parameters = inspect.signature(web_connector.collect_question_pack).parameters
+    if "progress_callback" in parameters:
+        return web_connector.collect_question_pack(provider_id, questions, progress_callback=progress_callback)
+    return web_connector.collect_question_pack(provider_id, questions)
 
 
 def main() -> None:

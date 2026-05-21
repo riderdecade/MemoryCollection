@@ -11,6 +11,14 @@ Use the repository source skill at `skills/memorycollector-skill/` as the author
 
 Prefer the CDP debug Chrome workflow:
 
+macOS/Linux:
+
+```bash
+./skills/memorycollector-skill/scripts/start_debug_chrome.sh
+```
+
+Windows:
+
 ```powershell
 .\skills\memorycollector-skill\scripts\start_debug_chrome.ps1
 ```
@@ -31,6 +39,8 @@ Prefer MemoryCollector's built-in commands before writing custom Playwright snip
 
 ```powershell
 python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider gemini --target-provider chatgpt --target-provider deepseek --raw-dir runtime/agent_runs --transport cdp
+python -m memorycollector.cli find-browser
+python -m memorycollector.cli check-logins --provider gemini --provider chatgpt --provider deepseek
 python -m memorycollector.cli cdp-status
 python -m memorycollector.cli cdp-open --provider gemini
 python -m memorycollector.cli cdp-collect --store data/memory_store.json --provider gemini --raw-file runtime/agent_runs/gemini_memory.md --tag agent-assisted --tag cdp-debug-chrome

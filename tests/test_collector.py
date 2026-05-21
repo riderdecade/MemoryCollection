@@ -1,6 +1,11 @@
 import pytest
 
-from memorycollector.automation.collector import build_snapshot_from_automation, validate_complete_responses
+from memorycollector.automation.collector import (
+    build_derived_memory_package_from_snapshot,
+    build_snapshot_from_automation,
+    build_transfer_package_from_snapshot,
+    validate_complete_responses,
+)
 from memorycollector.automation.jobs import AutomationResponse
 from memorycollector.question_packs import get_question_pack
 
@@ -50,3 +55,30 @@ def test_build_snapshot_from_automation_stores_pure_memory_package():
     ]
     assert "# Pure Memory Package" in snapshot.metadata["pure_memory_package"]
     assert "checked_entries" not in snapshot.metadata["pure_memory_package"]
+
+
+def test_transfer_artifact_keeps_transfer_header_when_pure_memory_exists():
+    snapshot = build_snapshot_from_automation(
+        "chatgpt",
+        "full_memory",
+        [
+            AutomationResponse(
+                question_id="stable_preferences",
+                question_text="prefs",
+                answer_text="- Prefers precise engineering summaries.",
+                status="completed",
+            )
+        ],
+    )
+    snapshot.metadata["settings_memory"] = {
+        "ok": True,
+        "entries": ["Uses GitHub Copilot for coding tasks."],
+    }
+
+    transfer_package = build_transfer_package_from_snapshot(snapshot)
+    derived_package = build_derived_memory_package_from_snapshot(snapshot)
+
+    assert transfer_package.startswith("# Transfer Package")
+    assert "# Pure Memory Package" not in transfer_package
+    assert "## Provider Settings Memory (Incremental)" in transfer_package
+    assert derived_package.startswith("# Derived Memory Package")

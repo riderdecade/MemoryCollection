@@ -30,6 +30,7 @@ class IntegrationConnector(Protocol):
     connector_id: str
     display_name: str
     capabilities: tuple[str, ...]
+    status: str
 
     def collect(self, *, query: str | None = None) -> list[IntegrationRecord]:
         ...
@@ -50,4 +51,6 @@ def connector_metadata(connector: IntegrationConnector) -> dict[str, object]:
         "connector_id": connector.connector_id,
         "display_name": connector.display_name,
         "capabilities": list(connector.capabilities),
+        "status": getattr(connector, "status", "available"),
+        "notes": getattr(connector, "notes", ""),
     }

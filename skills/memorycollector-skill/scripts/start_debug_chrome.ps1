@@ -1,5 +1,5 @@
 param(
-    [string]$ChromePath = "C:\Program Files\Google\Chrome\Application\chrome.exe",
+    [string]$ChromePath = "",
     [int]$Port = 9222,
     [string]$ProfileDir = "",
     [switch]$UseDefaultProfile,
@@ -8,14 +8,44 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-if (-not (Test-Path -LiteralPath $ChromePath)) {
-    throw "Chrome was not found at: $ChromePath"
+$repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..\..")
+$venvPython = Join-Path $repoRoot ".venv\Scripts\python.exe"
+
+$detectedProfileDir = ""
+if (-not $ChromePath) {
+    if (Test-Path -LiteralPath $venvPython) {
+        try {
+            $lines = & $venvPython -m memorycollector.cli find-browser 2>$null
+            foreach ($line in $lines) {
+                if ($line -match '^path=(.+)$') { $ChromePath = $Matches[1] }
+                if ($line -match '^profile=(.+)$') { $detectedProfileDir = $Matches[1] }
+            }
+        } catch { }
+    }
+    if (-not $ChromePath) {
+        foreach ($candidate in @(
+            "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+            "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+            "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+            "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+            "$env:ProgramFiles\BraveSoftware\Brave-Browser\Application\brave.exe"
+        )) {
+            if (Test-Path -LiteralPath $candidate) { $ChromePath = $candidate; break }
+        }
+    }
+}
+
+if (-not $ChromePath -or -not (Test-Path -LiteralPath $ChromePath)) {
+    throw "No Chromium-family browser found. Pass -ChromePath C:\path\to\chrome.exe explicitly."
 }
 
 if ($UseDefaultProfile) {
-    $ProfileDir = Join-Path $env:LOCALAPPDATA "Google\Chrome\User Data"
+    if ($detectedProfileDir) {
+        $ProfileDir = [System.Environment]::ExpandEnvironmentVariables($detectedProfileDir)
+    } else {
+        $ProfileDir = Join-Path $env:LOCALAPPDATA "Google\Chrome\User Data"
+    }
 } elseif ([string]::IsNullOrWhiteSpace($ProfileDir)) {
-    $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..\..")
     $ProfileDir = Join-Path $repoRoot "runtime\debug-chrome-profile"
 }
 

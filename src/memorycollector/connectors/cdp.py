@@ -37,7 +37,8 @@ class CdpAutomationConnector:
         except (OSError, URLError) as error:
             raise RuntimeError(
                 f"CDP debug Chrome is not reachable at {self.endpoint}. "
-                "Start it with: .\\skills\\memorycollector-skill\\scripts\\start_debug_chrome.ps1"
+                "Start it with ./skills/memorycollector-skill/scripts/start_debug_chrome.sh "
+                "(macOS/Linux) or .\\skills\\memorycollector-skill\\scripts\\start_debug_chrome.ps1 (Windows)."
             ) from error
         return {
             "ok": True,
@@ -95,7 +96,8 @@ class CdpAutomationConnector:
             except Exception as error:
                 raise RuntimeError(
                     f"CDP debug Chrome is not reachable at {self.endpoint}. "
-                    "Start it with: .\\skills\\memorycollector-skill\\scripts\\start_debug_chrome.ps1"
+                    "Start it with ./skills/memorycollector-skill/scripts/start_debug_chrome.sh "
+                    "(macOS/Linux) or .\\skills\\memorycollector-skill\\scripts\\start_debug_chrome.ps1 (Windows)."
                 ) from error
             context = browser.contexts[0] if browser.contexts else browser.new_context()
             return operation(context)
@@ -522,20 +524,23 @@ def _emit_connector_progress(
 
 
 def _fill_and_submit(page, input_box, text: str, provider_id: ProviderId = "other") -> None:
-    before_text = _conversation_text(page)
     input_box.click()
     input_box.fill(text)
+    before_text = _conversation_text(page)
+    before_url = str(getattr(page, "url", ""))
     for selector in get_provider_profile(provider_id).send_selectors:
         locator = page.locator(selector).last
         try:
             locator.wait_for(state="visible", timeout=900)
             locator.click()
-            if _wait_for_submission_effect(page, input_box, before_text):
+            if _wait_for_submission_effect(page, input_box, before_text, before_url):
                 return
         except Exception:
             continue
+    if provider_id in {"gemini", "claude"}:
+        raise RuntimeError("Could not submit prompt; provider requires an enabled Send button and Enter would only insert a newline.")
     input_box.press("Enter")
-    if _wait_for_submission_effect(page, input_box, before_text):
+    if _wait_for_submission_effect(page, input_box, before_text, before_url):
         return
     raise RuntimeError("Could not submit prompt; input did not clear and conversation did not change after submit.")
 
@@ -712,11 +717,13 @@ def _assistant_texts(page, provider_id: ProviderId) -> list[str]:
     return []
 
 
-def _wait_for_submission_effect(page, input_box, before_text: str, timeout_seconds: float = 8.0) -> bool:
+def _wait_for_submission_effect(page, input_box, before_text: str, before_url: str = "", timeout_seconds: float = 8.0) -> bool:
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
         current_value = _input_box_text(input_box)
         if current_value is not None and not current_value.strip():
+            return True
+        if before_url and str(getattr(page, "url", "")) != before_url:
             return True
         try:
             if _conversation_text(page) != before_text:

@@ -1,8 +1,14 @@
 from pathlib import Path
 
+from memorycollector import verification
 from memorycollector.models import MemorySnapshot
 from memorycollector.storage import JsonSnapshotStore
-from memorycollector.verification import verify_environment, verify_snapshot_artifacts, verify_snapshot_freshness
+from memorycollector.verification import (
+    default_chrome_path,
+    verify_environment,
+    verify_snapshot_artifacts,
+    verify_snapshot_freshness,
+)
 
 
 def _snapshot(tmp_path: Path) -> MemorySnapshot:
@@ -125,6 +131,38 @@ def test_verify_snapshot_artifacts_rejects_noise_in_pure_memory_package(tmp_path
 
     by_name = {result.name: result for result in results}
     assert by_name["pure_memory_noise"].ok is False
+
+
+def test_default_chrome_path_returns_macos_app_on_darwin(monkeypatch):
+    monkeypatch.setattr(verification.platform, "system", lambda: "Darwin")
+
+    assert default_chrome_path() == "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+
+
+def test_default_chrome_path_returns_windows_program_files_on_windows(monkeypatch):
+    monkeypatch.setattr(verification.platform, "system", lambda: "Windows")
+
+    assert default_chrome_path() == r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+
+
+def test_default_chrome_path_returns_linux_chromium_candidate(monkeypatch):
+    monkeypatch.setattr(verification.platform, "system", lambda: "Linux")
+
+    assert default_chrome_path().startswith("/usr/bin/")
+
+
+def test_verify_environment_reports_chrome_present_when_path_exists(tmp_path):
+    fake_chrome = tmp_path / "chrome"
+    fake_chrome.write_text("x")
+
+    results = verify_environment(
+        chrome_path=str(fake_chrome),
+        binary_finder=lambda _: None,
+    )
+
+    by_name = {result.name: result for result in results}
+    assert by_name["chrome"].ok is True
+    assert by_name["chrome"].detail == str(fake_chrome)
 
 
 def test_verify_snapshot_freshness_rejects_stale_snapshot(tmp_path):

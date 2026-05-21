@@ -27,6 +27,12 @@ def test_provider_profile_exposes_workflow_capabilities_and_onboarding_steps():
     assert any(step.id == "memory_settings" for step in gemini.onboarding_steps)
 
 
+def test_claude_profile_uses_streaming_attribute_for_assistant_responses():
+    claude = get_provider_profile("claude")
+
+    assert claude.assistant_selectors == ("div[data-is-streaming]",)
+
+
 def test_generic_question_pack_is_available_for_scaffold_provider():
     pack = get_question_pack("kimi", "full_memory")
 

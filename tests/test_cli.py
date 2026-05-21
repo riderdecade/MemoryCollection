@@ -297,6 +297,73 @@ def test_cli_doctor_treats_opencli_as_optional(tmp_path, capsys, monkeypatch):
     assert "opencli\tok=false\trequired=false" in captured.out
 
 
+def test_cli_find_browser_prints_detected_browser(capsys, monkeypatch):
+    class FakeBrowser:
+        name = "Microsoft Edge"
+        path = r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"
+        profile_dir = r"%LOCALAPPDATA%\Microsoft\Edge\User Data"
+
+    monkeypatch.setattr("memorycollector.cli.find_browser", lambda: FakeBrowser())
+
+    exit_code = main(["find-browser"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "name=Microsoft Edge" in captured.out
+    assert "path=C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe" in captured.out
+    assert "profile=%LOCALAPPDATA%\\Microsoft\\Edge\\User Data" in captured.out
+
+
+def test_cli_find_browser_lists_all_detected_browsers(capsys, monkeypatch):
+    class FakeBrowser:
+        def __init__(self, name: str, path: str, profile_dir: str):
+            self.name = name
+            self.path = path
+            self.profile_dir = profile_dir
+
+    monkeypatch.setattr(
+        "memorycollector.cli.list_available_browsers",
+        lambda: [
+            FakeBrowser("Google Chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "~/Library/Application Support/Google/Chrome"),
+            FakeBrowser("Arc", "/Applications/Arc.app/Contents/MacOS/Arc", "~/Library/Application Support/Arc/User Data"),
+        ],
+    )
+
+    exit_code = main(["find-browser", "--list-all"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "name=Google Chrome\tpath=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" in captured.out
+    assert "name=Arc\tpath=/Applications/Arc.app/Contents/MacOS/Arc" in captured.out
+
+
+def test_cli_check_logins_reports_each_provider_and_nonzero_for_missing_tab(capsys, monkeypatch):
+    monkeypatch.setattr(
+        "memorycollector.cli.check_provider_logins",
+        lambda endpoint, providers, settle_seconds, max_wait_seconds, poll_interval_seconds: {
+            "chatgpt": "likely_logged_in",
+            "gemini": "no_tab",
+        },
+    )
+
+    exit_code = main(
+        [
+            "check-logins",
+            "--provider",
+            "chatgpt",
+            "--provider",
+            "gemini",
+            "--settle-seconds",
+            "0",
+        ]
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert "chatgpt\tlikely_logged_in" in captured.out
+    assert "gemini\tno_tab" in captured.out
+
+
 def test_cli_memory_records_lists_traceable_snapshots(tmp_path, capsys):
     store_path = tmp_path / "memory_store.json"
     snapshot = _save_snapshot(store_path, snapshot_id="traceable")
@@ -1388,6 +1455,9 @@ def test_cli_migrate_fresh_records_unavailable_source_settings_for_non_chatgpt(t
     assert snapshot.metadata["settings_memory"]["ok"] is False
     assert snapshot.metadata["settings_memory"]["checked_entries"] == ["saved info", "personalization"]
     assert "settings_source=gemini\tok=false" in captured.out
+    pipeline_log_line = next(line for line in captured.out.splitlines() if line.startswith("pipeline_log="))
+    events = [json.loads(line) for line in Path(pipeline_log_line.split("=", 1)[1]).read_text(encoding="utf-8").splitlines()]
+    assert any(event["stage"] == "source_settings" and event["status"] == "skipped" for event in events)
 
 
 def test_cli_migrate_fresh_refuses_cdp_fallback_for_incomplete_gemini_opencli_collection(

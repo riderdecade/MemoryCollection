@@ -12,6 +12,7 @@ MemoryCollector 是一个本地优先、agent 辅助的 AI 记忆迁移工具。
 - 默认使用 Chrome DevTools Protocol，复用用户可见浏览器里的真实登录态。
 - 使用 provider profile 管理不同模型的 URL、selector、能力、状态和 onboarding 步骤，避免核心流程里堆大量条件分支。
 - 生成 Pure Memory Package，在迁移前过滤 UI 噪声、提取元数据、重复行和非记忆 self-check 文本。
+- 本地 UI 显示 job 进度，包括当前阶段、已完成步骤和大致百分比。
 - 在 onboarding 阶段引导用户完成安装、启动可信 Chrome、环境诊断、provider 登录准备、迁移和验证。
 - 每次运行都会留下可审计证据：snapshot id、原始回答归档、prompt 文件、prompt metadata、JSONL pipeline log。
 
@@ -36,11 +37,13 @@ Provider 定义集中在 `src/memorycollector/provider_profiles.py`。新增模�
 
 前置要求：
 
-- Windows 10/11，或其他能运行 Python 和 Google Chrome 的系统。
+- macOS、Linux 或 Windows 10/11。
 - Python `3.11+`，并确保在 `PATH` 中。
-- Google Chrome。
+- 一个 Chromium 家族浏览器。MemoryCollector 会按 Chrome、Edge、Brave、Arc、Vivaldi、Opera、Chromium 的顺序自动检测。Firefox 和 Safari 不支持，因为它们不暴露 Chrome DevTools Protocol。
 - 如果从仓库安装，需要 Git。
 - OpenCLI 是可选项；默认路径是 CDP。
+
+Windows helper 安装：
 
 ```powershell
 git clone <repo-url> MemoryCollector
@@ -48,7 +51,18 @@ cd MemoryCollector
 .\scripts\setup_env.ps1
 ```
 
-也可以手动安装：
+macOS/Linux 安装：
+
+```bash
+git clone <repo-url> MemoryCollector
+cd MemoryCollector
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+playwright install chromium
+```
+
+Windows 也可以手动安装：
 
 ```powershell
 python -m venv .venv
@@ -56,13 +70,25 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m playwright install chromium
 ```
 
-### 2. 启动可信 Chrome
+### 2. 启动可信 Debug 浏览器
+
+macOS/Linux：
+
+```bash
+./skills/memorycollector-skill/scripts/start_debug_chrome.sh
+```
+
+Windows：
 
 ```powershell
 .\skills\memorycollector-skill\scripts\start_debug_chrome.ps1
 ```
 
-如果 Chrome 安装在其他位置：
+两个 helper 都会自动检测 Chromium 家族浏览器。如果要指定某个 binary：
+
+```bash
+./skills/memorycollector-skill/scripts/start_debug_chrome.sh --chrome-path "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+```
 
 ```powershell
 .\skills\memorycollector-skill\scripts\start_debug_chrome.ps1 -ChromePath "D:\Path\To\chrome.exe"
@@ -75,14 +101,18 @@ python -m venv .venv
 python -m memorycollector.cli cdp-status --endpoint http://127.0.0.1:9333
 ```
 
-在这个可见 Chrome 里打开 source provider 和所有 target provider，然后手动完成登录、MFA、CAPTCHA、可疑登录确认和账号选择。MemoryCollector 不会索取这些敏感信息。
+默认使用项目隔离 profile：`runtime/debug-chrome-profile/`。只有在你明确想复用系统浏览器 cookies / 登录态时，才使用 macOS/Linux 的 `--use-default-profile` 或 Windows 的 `-UseDefaultProfile`，并且要先完全退出该浏览器。
+
+在这个可见浏览器里打开 source provider 和所有 target provider，然后手动完成登录、MFA、CAPTCHA、可疑登录确认和账号选择。MemoryCollector 不会索取这些敏感信息。
 
 ### 3. 运行 onboarding 检查
 
 ```powershell
 python -m memorycollector.cli onboarding --source-provider chatgpt --target-provider gemini --target-provider deepseek
 python -m memorycollector.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs
+python -m memorycollector.cli find-browser
 python -m memorycollector.cli cdp-status
+python -m memorycollector.cli check-logins --provider chatgpt --provider gemini --provider deepseek
 python -m memorycollector.cli integrations
 python -m memorycollector.cli collect-integration --connector github --query memory
 ```
@@ -145,6 +175,7 @@ CLI / FastAPI / Static UI
 - `src/memorycollector/provider_profiles.py`：provider URL、selector、capability、status、onboarding 和 settings import metadata。
 - `src/memorycollector/memory_normalization.py`：Pure Memory Package 生成与噪声过滤。
 - `src/memorycollector/onboarding.py`：安装和迁移准备清单。
+- `src/memorycollector/automation/jobs.py`：可序列化 job progress，供 UI 轮询显示。
 - `src/memorycollector/integrations/`：外部 app/web/MCP-ready connector，包括本地 GitHub connector。
 - `src/memorycollector/connectors/cdp.py`：可信 Chrome CDP connector。
 - `src/memorycollector/connectors/web.py`：Playwright persistent-profile connector。
@@ -208,6 +239,8 @@ python -m memorycollector.cli collect-integration --connector github --query mem
 
 API 也暴露同一个边界：`GET /api/integrations` 和 `POST /api/integrations/{connector_id}/collect`。
 
+默认 MCP-ready scaffold connector 现在包括 GitHub、Slack、LinkedIn、Notion、Google Drive 和 Calendar。GitHub 当前可以读取本地 git metadata；其他 connector 在用户接入对应 MCP server 或 API adapter 前只返回 setup record，不会伪造外部数据。这让产品边界从 web LLM memory 扩展到全量数字世界记忆，同时保持诚实和可测试。
+
 ## 开发
 
 修改 provider 架构时建议先跑 focused tests：
@@ -229,6 +262,8 @@ python -m pytest
 ```
 
 ## 启动脚本
+
+当前推荐工作方式是挂在 agent 下的 CLI/CDP workflow。下面这些脚本只是本地 UI 的可选便利入口，不是 Claude Code、Codex、Copilot 等 agent 迁移任务的主路径。
 
 ```powershell
 .\open_memorycollector.ps1
