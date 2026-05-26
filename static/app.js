@@ -1,45 +1,25 @@
 const state = {
-  providers: [],
-  questionPacks: [],
-  snapshots: [],
-  selectedSnapshotIds: new Set(),
-  onboardingChecklist: null,
-  activeAutomationJobId: null,
-  progressPollId: null,
+  memoryRecords: [],
+  memorySources: [],
+  activeMemoryId: null,
 };
 
 const elements = {
   apiStatus: document.querySelector("#apiStatus"),
-  sourceProvider: document.querySelector("#sourceProvider"),
-  automationProvider: document.querySelector("#automationProvider"),
-  targetProvider: document.querySelector("#targetProvider"),
-  migrationTargets: document.querySelector("#migrationTargets"),
-  memoryQuestion: document.querySelector("#memoryQuestion"),
-  rawText: document.querySelector("#rawText"),
-  tags: document.querySelector("#tags"),
-  captureForm: document.querySelector("#captureForm"),
-  transferForm: document.querySelector("#transferForm"),
-  snapshotList: document.querySelector("#snapshotList"),
-  promptOutput: document.querySelector("#promptOutput"),
+  memorySourceFilter: document.querySelector("#memorySourceFilter"),
+  memoryStoreFilter: document.querySelector("#memoryStoreFilter"),
+  memorySortOrder: document.querySelector("#memorySortOrder"),
+  memoryRecordList: document.querySelector("#memoryRecordList"),
+  memoryEditorForm: document.querySelector("#memoryEditorForm"),
+  memoryEditorEmpty: document.querySelector("#memoryEditorEmpty"),
+  memoryEditorFields: document.querySelector("#memoryEditorFields"),
+  memoryEditorMeta: document.querySelector("#memoryEditorMeta"),
+  memoryTitleInput: document.querySelector("#memoryTitleInput"),
+  memoryTagsInput: document.querySelector("#memoryTagsInput"),
+  memorySummaryInput: document.querySelector("#memorySummaryInput"),
+  memoryTextInput: document.querySelector("#memoryTextInput"),
+  refreshMemoryButton: document.querySelector("#refreshMemoryButton"),
   toast: document.querySelector("#toast"),
-  refreshButton: document.querySelector("#refreshButton"),
-  copyQuestionButton: document.querySelector("#copyQuestionButton"),
-  copyPromptButton: document.querySelector("#copyPromptButton"),
-  copyMigrationCommandButton: document.querySelector("#copyMigrationCommandButton"),
-  copyAgentTaskButton: document.querySelector("#copyAgentTaskButton"),
-  createOnboardingButton: document.querySelector("#createOnboardingButton"),
-  createAgentTaskButton: document.querySelector("#createAgentTaskButton"),
-  runAutomationButton: document.querySelector("#runAutomationButton"),
-  migrationStatus: document.querySelector("#migrationStatus"),
-  migrationProgress: document.querySelector("#migrationProgress"),
-  migrationProgressLabel: document.querySelector("#migrationProgressLabel"),
-  migrationProgressPercent: document.querySelector("#migrationProgressPercent"),
-  migrationProgressFill: document.querySelector("#migrationProgressFill"),
-  migrationProgressMeta: document.querySelector("#migrationProgressMeta"),
-  onboardingPanel: document.querySelector("#onboardingPanel"),
-  onboardingSteps: document.querySelector("#onboardingSteps"),
-  migrationCommandOutput: document.querySelector("#migrationCommandOutput"),
-  agentTaskOutput: document.querySelector("#agentTaskOutput"),
 };
 
 async function api(path, options = {}) {
@@ -54,284 +34,149 @@ async function api(path, options = {}) {
   return response.json();
 }
 
-function providerName(providerId) {
-  return state.providers.find((provider) => provider.id === providerId)?.name || providerId;
-}
-
-function renderProviders() {
-  const options = state.providers
-    .map((provider) => `<option value="${provider.id}">${provider.name}</option>`)
+function renderMemorySources() {
+  const current = elements.memorySourceFilter.value;
+  const options = [`<option value="">All sources</option>`]
+    .concat(
+      state.memorySources.map((source) => {
+        const label = `${source.source_id} · ${source.source_type} · ${source.store} (${source.count})`;
+        return `<option value="${escapeHtml(source.source_id)}">${escapeHtml(label)}</option>`;
+      })
+    )
     .join("");
-  elements.sourceProvider.innerHTML = options;
-  elements.automationProvider.innerHTML = options;
-  elements.targetProvider.innerHTML = options;
-  elements.targetProvider.value = "gemini";
-  updateMemoryQuestion();
-  renderMigrationTargets();
-}
-
-function updateMemoryQuestion() {
-  const provider = state.providers.find((item) => item.id === elements.sourceProvider.value);
-  elements.memoryQuestion.value = provider?.memory_question || "";
-}
-
-function renderMigrationTargets() {
-  const sourceProviderId = elements.automationProvider.value;
-  const targetProviders = state.providers.filter(
-    (provider) => provider.supports_web_automation && provider.id !== sourceProviderId
-  );
-  elements.migrationTargets.innerHTML = targetProviders
-    .map((provider) => {
-      const checked = ["chatgpt", "gemini", "deepseek"].includes(provider.id) ? "checked" : "";
-      return `
-        <label class="target-option">
-          <input type="checkbox" value="${provider.id}" ${checked} />
-          <span>${escapeHtml(provider.name)}</span>
-          <span class="status-chip status-${escapeHtml(provider.automation_status || "manual")}">${escapeHtml(provider.automation_status || "manual")}</span>
-        </label>
-      `;
-    })
-    .join("");
-  state.onboardingChecklist = null;
-  renderOnboardingChecklist();
-}
-
-function selectedMigrationTargets() {
-  return Array.from(elements.migrationTargets.querySelectorAll("input:checked")).map((input) => input.value);
-}
-
-function renderOnboardingChecklist() {
-  const checklist = state.onboardingChecklist;
-  if (!checklist) {
-    elements.onboardingPanel.hidden = true;
-    elements.migrationCommandOutput.textContent = "";
-    elements.onboardingSteps.innerHTML = "";
-    return;
+  elements.memorySourceFilter.innerHTML = options;
+  if (Array.from(elements.memorySourceFilter.options).some((option) => option.value === current)) {
+    elements.memorySourceFilter.value = current;
   }
-  elements.onboardingPanel.hidden = false;
-  elements.migrationCommandOutput.textContent = checklist.migration_command;
-  elements.onboardingSteps.innerHTML = checklist.steps
-    .map((step, index) => {
-      const command = step.command ? `<code>${escapeHtml(step.command)}</code>` : "";
-      const status = step.automation_status ? `<span class="status-chip status-${escapeHtml(step.automation_status)}">${escapeHtml(step.automation_status)}</span>` : "";
-      return `
-        <article class="onboarding-step">
-          <div class="step-index">${index + 1}</div>
-          <div>
-            <div class="step-title">
-              <strong>${escapeHtml(step.title)}</strong>
-              ${status}
-            </div>
-            <p>${escapeHtml(step.detail)}</p>
-            ${command}
-          </div>
-        </article>
-      `;
-    })
-    .join("");
 }
 
-function renderMigrationProgress(progress) {
-  const safeProgress = progress || { percent: 0, label: "Queued", completed: 0, total: 0, stage: "queued" };
-  const percentSource = progress ? progress.percent : safeProgress.percent;
-  const percent = Math.max(0, Math.min(100, Number(percentSource) || 0));
-  elements.migrationProgressLabel.textContent = safeProgress.label || safeProgress.stage || "Queued";
-  elements.migrationProgressPercent.textContent = `${percent}%`;
-  elements.migrationProgressFill.style.width = `${percent}%`;
-  elements.migrationProgressMeta.textContent = `${safeProgress.completed || 0} of ${safeProgress.total || 0} steps`;
-  const track = elements.migrationProgress.querySelector(".progress-track");
-  track.setAttribute("aria-valuenow", String(percent));
-  elements.migrationProgress.dataset.stage = safeProgress.stage || "queued";
-}
-
-function renderSnapshots() {
-  if (state.snapshots.length === 0) {
-    elements.snapshotList.innerHTML = `<div class="snapshot-empty">No snapshots yet</div>`;
+function renderMemoryRecords() {
+  const records = sortedMemoryRecords();
+  if (records.length === 0) {
+    elements.memoryRecordList.innerHTML = `<div class="empty-state">No memory records</div>`;
+    state.activeMemoryId = null;
+    renderMemoryEditor();
     return;
   }
 
-  elements.snapshotList.innerHTML = state.snapshots
-    .map((snapshot) => {
-      const checked = state.selectedSnapshotIds.has(snapshot.id) ? "checked" : "";
-      const tags = snapshot.tags
-        .map((tag) => `<span class="tag-chip">${escapeHtml(tag)}</span>`)
-        .join("");
+  if (!records.some((record) => record.memory_id === state.activeMemoryId)) {
+    state.activeMemoryId = records[0].memory_id;
+  }
+
+  elements.memoryRecordList.innerHTML = records
+    .map((record) => {
+      const active = record.memory_id === state.activeMemoryId ? "active" : "";
+      const tags = (record.tags || []).map((tag) => `<span class="tag-chip">${escapeHtml(tag)}</span>`).join("");
       return `
-        <article class="snapshot-card">
-          <input type="checkbox" data-snapshot-id="${snapshot.id}" ${checked} aria-label="Select ${escapeHtml(snapshot.title)}" />
-          <div>
-            <div class="snapshot-title">
-              <strong>${escapeHtml(snapshot.title)}</strong>
-              <span class="provider-chip">${escapeHtml(providerName(snapshot.source_provider))}</span>
-            </div>
-            <p class="snapshot-summary">${escapeHtml(snapshot.summary)}</p>
-            <div class="snapshot-meta">
-              ${tags}
-              <span class="tag-chip">${formatDate(snapshot.created_at)}</span>
-            </div>
-          </div>
-        </article>
+        <button class="memory-record-row ${active}" type="button" data-memory-id="${escapeHtml(record.memory_id)}">
+          <span class="memory-row-title">${escapeHtml(record.title || "Untitled")}</span>
+          <span class="memory-row-summary">${escapeHtml(record.summary || record.text || "")}</span>
+          <span class="memory-row-meta">
+            <span class="provider-chip">${escapeHtml(record.source_id)}</span>
+            <span class="tag-chip">${escapeHtml(record.store)}</span>
+            <span class="tag-chip">${formatDate(record.updated_at || record.created_at)}</span>
+            ${tags}
+          </span>
+        </button>
       `;
     })
     .join("");
 
-  elements.snapshotList.querySelectorAll("input[type='checkbox']").forEach((checkbox) => {
-    checkbox.addEventListener("change", () => {
-      const snapshotId = checkbox.dataset.snapshotId;
-      if (checkbox.checked) {
-        state.selectedSnapshotIds.add(snapshotId);
-      } else {
-        state.selectedSnapshotIds.delete(snapshotId);
-      }
+  elements.memoryRecordList.querySelectorAll(".memory-record-row").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.activeMemoryId = button.dataset.memoryId;
+      renderMemoryRecords();
     });
   });
+  renderMemoryEditor();
 }
 
-async function loadProviders() {
-  const data = await api("/api/providers");
-  state.providers = data.providers;
-  renderProviders();
-}
-
-async function loadQuestionPacks() {
-  const data = await api("/api/question-packs");
-  state.questionPacks = data.question_packs;
-}
-
-async function loadSnapshots() {
-  const data = await api("/api/snapshots");
-  state.snapshots = data.snapshots;
-  const knownIds = new Set(state.snapshots.map((snapshot) => snapshot.id));
-  state.selectedSnapshotIds.forEach((snapshotId) => {
-    if (!knownIds.has(snapshotId)) {
-      state.selectedSnapshotIds.delete(snapshotId);
-    }
+function sortedMemoryRecords() {
+  const records = [...state.memoryRecords];
+  const direction = elements.memorySortOrder.value === "updated_asc" ? 1 : -1;
+  return records.sort((left, right) => {
+    const leftTime = new Date(left.updated_at || left.collected_at || left.created_at).getTime() || 0;
+    const rightTime = new Date(right.updated_at || right.collected_at || right.created_at).getTime() || 0;
+    return (leftTime - rightTime) * direction;
   });
-  renderSnapshots();
 }
 
-async function saveCapture(event) {
+function renderMemoryEditor() {
+  const record = state.memoryRecords.find((item) => item.memory_id === state.activeMemoryId);
+  if (!record) {
+    elements.memoryEditorEmpty.hidden = false;
+    elements.memoryEditorFields.hidden = true;
+    return;
+  }
+
+  elements.memoryEditorEmpty.hidden = true;
+  elements.memoryEditorFields.hidden = false;
+  elements.memoryEditorMeta.innerHTML = `
+    <span class="provider-chip">${escapeHtml(record.source_id)}</span>
+    <span class="tag-chip">${escapeHtml(record.source_type)}</span>
+    <span class="tag-chip">${escapeHtml(record.store)}</span>
+    <span class="tag-chip">${escapeHtml(formatDate(record.updated_at || record.created_at))}</span>
+  `;
+  elements.memoryTitleInput.value = record.title || "";
+  elements.memoryTagsInput.value = (record.tags || []).join(", ");
+  elements.memorySummaryInput.value = record.summary || "";
+  elements.memoryTextInput.value = record.text || "";
+}
+
+async function loadMemorySources() {
+  const data = await api("/api/memory-library/sources");
+  state.memorySources = data.sources;
+  renderMemorySources();
+}
+
+async function loadMemoryRecords() {
+  const params = new URLSearchParams();
+  if (elements.memorySourceFilter.value) {
+    params.set("source_id", elements.memorySourceFilter.value);
+  }
+  if (elements.memoryStoreFilter.value) {
+    params.set("store", elements.memoryStoreFilter.value);
+  }
+  const suffix = params.toString() ? `?${params.toString()}` : "";
+  const data = await api(`/api/memory-library/records${suffix}`);
+  state.memoryRecords = data.records;
+  renderMemoryRecords();
+}
+
+async function refreshMemoryLibrary() {
+  await loadMemorySources();
+  await loadMemoryRecords();
+}
+
+async function saveMemoryRecord(event) {
   event.preventDefault();
-  const tags = elements.tags.value
+  const record = state.memoryRecords.find((item) => item.memory_id === state.activeMemoryId);
+  if (!record) {
+    showToast("Select a memory record");
+    return;
+  }
+
+  const tags = elements.memoryTagsInput.value
     .split(",")
     .map((tag) => tag.trim())
     .filter(Boolean);
-  const data = await api("/api/captures", {
-    method: "POST",
+  const data = await api(`/api/memory-library/records/${encodeURIComponent(record.memory_id)}`, {
+    method: "PATCH",
     body: JSON.stringify({
-      source_provider: elements.sourceProvider.value,
-      raw_text: elements.rawText.value,
+      title: elements.memoryTitleInput.value,
+      text: elements.memoryTextInput.value,
+      summary: elements.memorySummaryInput.value,
       tags,
-      source_question: elements.memoryQuestion.value,
     }),
   });
-  state.selectedSnapshotIds.add(data.snapshot.id);
-  elements.rawText.value = "";
-  elements.tags.value = "";
-  await loadSnapshots();
-  showToast("Snapshot saved");
-}
 
-async function generateTransfer(event) {
-  event.preventDefault();
-  const snapshotIds = Array.from(state.selectedSnapshotIds);
-  if (snapshotIds.length === 0) {
-    showToast("Select at least one snapshot");
-    return;
+  const index = state.memoryRecords.findIndex((item) => item.memory_id === data.record.memory_id);
+  if (index >= 0) {
+    state.memoryRecords[index] = data.record;
   }
-  const data = await api("/api/transfer", {
-    method: "POST",
-    body: JSON.stringify({
-      target_provider: elements.targetProvider.value,
-      snapshot_ids: snapshotIds,
-    }),
-  });
-  elements.promptOutput.value = data.prompt;
-  showToast("Prompt generated");
-}
-
-async function createAgentTask() {
-  const sourceProviderId = elements.automationProvider.value;
-  const targetProviderIds = selectedMigrationTargets();
-  if (targetProviderIds.length === 0) {
-    showToast("Select at least one target");
-    return;
-  }
-  elements.migrationStatus.textContent = `Preparing ${providerName(sourceProviderId)} to ${targetProviderIds.map(providerName).join(", ")}`;
-  const data = await api("/api/agent/tasks", {
-    method: "POST",
-    body: JSON.stringify({
-      source_provider: sourceProviderId,
-      target_providers: targetProviderIds,
-      question_pack_id: "full_memory",
-    }),
-  });
-  elements.agentTaskOutput.value = data.task_prompt;
-  elements.migrationStatus.textContent = "Agent task ready";
-  showToast("Agent steps created");
-}
-
-async function createOnboardingChecklist() {
-  const sourceProviderId = elements.automationProvider.value;
-  const targetProviderIds = selectedMigrationTargets();
-  if (targetProviderIds.length === 0) {
-    showToast("Select at least one target");
-    return;
-  }
-  elements.migrationStatus.textContent = `Preparing ${providerName(sourceProviderId)} onboarding`;
-  const data = await api("/api/onboarding/checklist", {
-    method: "POST",
-    body: JSON.stringify({
-      source_provider: sourceProviderId,
-      target_providers: targetProviderIds,
-      endpoint: "http://127.0.0.1:9222",
-    }),
-  });
-  state.onboardingChecklist = data;
-  renderOnboardingChecklist();
-  elements.migrationStatus.textContent = "Onboarding checklist ready";
-  showToast("Checklist ready");
-}
-
-async function runAutomationCapture() {
-  const providerId = elements.automationProvider.value;
-  renderMigrationProgress({ percent: 1, stage: "running", label: `Starting ${providerName(providerId)} capture`, completed: 0, total: 0 });
-  elements.migrationStatus.textContent = `Running ${providerName(providerId)} capture`;
-  const data = await api("/api/automation/jobs", {
-    method: "POST",
-    body: JSON.stringify({
-      provider_id: providerId,
-      question_pack_id: "full_memory",
-    }),
-  });
-  state.activeAutomationJobId = data.job.id;
-  renderMigrationProgress(data.job.progress);
-  pollAutomationJob(data.job.id);
-}
-
-async function pollAutomationJob(jobId) {
-  window.clearTimeout(state.progressPollId);
-  const data = await api(`/api/automation/jobs/${jobId}`);
-  renderMigrationProgress(data.job.progress);
-  elements.migrationStatus.textContent = data.job.progress.label;
-  if (["completed", "failed", "waiting_for_login"].includes(data.job.status)) {
-    if (data.job.snapshot_id) {
-      state.selectedSnapshotIds.add(data.job.snapshot_id);
-      await loadSnapshots();
-    }
-    showToast(data.job.status === "completed" ? "Capture completed" : data.job.progress.label);
-    return;
-  }
-  state.progressPollId = window.setTimeout(() => pollAutomationJob(jobId).catch((error) => showToast(error.message)), 1000);
-}
-
-async function copyText(text, message) {
-  if (!text.trim()) {
-    showToast("Nothing to copy");
-    return;
-  }
-  await navigator.clipboard.writeText(text);
-  showToast(message);
+  state.activeMemoryId = data.record.memory_id;
+  renderMemoryRecords();
+  showToast("Memory saved");
 }
 
 function showToast(message) {
@@ -365,10 +210,7 @@ async function boot() {
     await api("/api/health");
     elements.apiStatus.textContent = "Ready";
     elements.apiStatus.classList.add("ready");
-    await loadProviders();
-    await loadQuestionPacks();
-    await loadSnapshots();
-    renderMigrationProgress();
+    await refreshMemoryLibrary();
   } catch (error) {
     elements.apiStatus.textContent = "Offline";
     elements.apiStatus.classList.add("error");
@@ -376,22 +218,11 @@ async function boot() {
   }
 }
 
-elements.sourceProvider.addEventListener("change", updateMemoryQuestion);
-elements.automationProvider.addEventListener("change", renderMigrationTargets);
-elements.migrationTargets.addEventListener("change", () => {
-  state.onboardingChecklist = null;
-  renderOnboardingChecklist();
-});
-elements.captureForm.addEventListener("submit", (event) => saveCapture(event).catch((error) => showToast(error.message)));
-elements.transferForm.addEventListener("submit", (event) => generateTransfer(event).catch((error) => showToast(error.message)));
-elements.refreshButton.addEventListener("click", () => loadSnapshots().catch((error) => showToast(error.message)));
-elements.copyQuestionButton.addEventListener("click", () => copyText(elements.memoryQuestion.value, "Question copied"));
-elements.copyPromptButton.addEventListener("click", () => copyText(elements.promptOutput.value, "Prompt copied"));
-elements.copyMigrationCommandButton.addEventListener("click", () => copyText(elements.migrationCommandOutput.textContent, "Command copied"));
-elements.copyAgentTaskButton.addEventListener("click", () => copyText(elements.agentTaskOutput.value, "Agent task copied"));
-elements.createOnboardingButton.addEventListener("click", () => createOnboardingChecklist().catch((error) => showToast(error.message)));
-elements.createAgentTaskButton.addEventListener("click", () => createAgentTask().catch((error) => showToast(error.message)));
-elements.runAutomationButton.addEventListener("click", () => runAutomationCapture().catch((error) => showToast(error.message)));
+elements.refreshMemoryButton.addEventListener("click", () => refreshMemoryLibrary().catch((error) => showToast(error.message)));
+elements.memorySourceFilter.addEventListener("change", () => loadMemoryRecords().catch((error) => showToast(error.message)));
+elements.memoryStoreFilter.addEventListener("change", () => loadMemoryRecords().catch((error) => showToast(error.message)));
+elements.memorySortOrder.addEventListener("change", renderMemoryRecords);
+elements.memoryEditorForm.addEventListener("submit", (event) => saveMemoryRecord(event).catch((error) => showToast(error.message)));
 
 window.addEventListener("DOMContentLoaded", () => {
   if (window.lucide) {

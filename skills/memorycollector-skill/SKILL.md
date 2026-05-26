@@ -1,11 +1,22 @@
 ---
 name: memorycollector-skill
-description: Use when migrating memory or continuity between web LLM providers such as ChatGPT, Gemini, Claude, and DeepSeek with MemoryCollector; when an agent needs to launch or attach to a Chrome DevTools Protocol browser with --remote-debugging-port=9222; when provider login, CAPTCHA, MFA, or browser trust blocks Playwright-managed profiles; or when Codex, Claude Code, GitHub Copilot, or another GUI agent needs reusable instructions for collecting, saving, building, and injecting MemoryCollector handoff prompts.
+description: Use when migrating memory or continuity between web LLM providers such as ChatGPT, Gemini, Claude, and DeepSeek with MemoryCollector; when collecting external app/MCP memory records from GitHub, Gmail, Calendar, Drive, Notion, Slack, Teams, Outlook, LinkedIn, Jira, or Linear; when an agent needs to launch or attach to a Chrome DevTools Protocol browser with --remote-debugging-port=9222; when provider login, CAPTCHA, MFA, or browser trust blocks Playwright-managed profiles; or when Codex, Claude Code, GitHub Copilot, or another GUI agent needs reusable instructions for collecting, saving, building, and injecting MemoryCollector handoff prompts.
 ---
 
 # MemoryCollectorSkill
 
 MemoryCollectorSkill is the single source of truth for agent-assisted web LLM memory migration. Use the MemoryCollector CLI for snapshots and prompt generation. The default workflow is CDP-first: attach to a user-visible Chromium-family browser through Chrome DevTools Protocol, record a JSONL pipeline trace, use OpenCLI only for explicit OpenCLI transport or incremental provider settings helpers, and use manual help only for provider trust checks.
+
+MemoryCollector is agent-mounted. Run extraction, migration, integration collection, prompt generation, injection, and verification through CLI/API commands. The local webpage is only a Memory Library manager for filtering, sorting, editing, and saving records that already exist in the local stores; do not use it as a migration console.
+
+For capability discovery, start with:
+
+```powershell
+python -m memorycollector.cli capabilities
+python -m memorycollector.cli capabilities --json
+```
+
+The readable map is `docs/agent-capabilities.md`. The current code domains are `src/memorycollector/agent_surface/`, `src/memorycollector/environment/`, `src/memorycollector/local_memory/`, `src/memorycollector/web_llm/`, `src/memorycollector/integrations/`, and `src/memorycollector/api/`.
 
 ## Core Rule
 
@@ -41,9 +52,12 @@ When running from Claude Code, Codex CLI, GitHub Copilot, or another shell-first
 
 ```powershell
 python -m memorycollector.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs
+python -m memorycollector.cli capabilities
 python -m memorycollector.cli find-browser
 python -m memorycollector.cli cdp-status
 python -m memorycollector.cli check-logins --provider gemini --provider chatgpt --provider deepseek
+python -m memorycollector.cli integrations
+python -m memorycollector.cli collect-integration --connector github --query memory --save
 python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider gemini --target-provider chatgpt --target-provider deepseek --raw-dir runtime/agent_runs --transport cdp
 python -m memorycollector.cli cdp-open --provider gemini
 python -m memorycollector.cli cdp-collect --store data/memory_store.json --provider gemini --raw-file runtime/agent_runs/gemini_memory.md --tag agent-assisted --tag cdp-debug-chrome
@@ -81,6 +95,18 @@ Every `migrate-fresh` run prints `pipeline_log=<path>` and emits concise `pipeli
 
 ChatGPT settings export and Gemini settings import are incremental paths. Attempt them when available, log `source_settings` or `settings_import` as failed when unavailable, but do not discard a complete chat-based extraction/injection solely because a settings UI cannot be automated.
 
+## External App/MCP Memory
+
+Web LLM migration remains the primary workflow. External app/MCP memory is collected through a separate integration boundary and saved separately from snapshots.
+
+```powershell
+python -m memorycollector.cli integrations
+python -m memorycollector.cli collect-integration --connector github --query memory --save
+python -m memorycollector.cli collect-integration --connector gmail --query "durable decisions" --save
+```
+
+Default connectors include GitHub, Gmail, Google Calendar, Google Drive, Notion, Slack, Microsoft Teams, Outlook Mail, LinkedIn, Jira, and Linear. Saved records go to `data/integration_memory_store.json` with source id, record id, timestamps, source type, provenance, title, text, URL, and metadata. If no MCP server is configured, app connectors return setup/status records. Do not ask for tokens in chat; MCP credentials must stay in the user-configured server or local environment.
+
 ## User Intervention Protocol
 
 When the workflow cannot continue without the user, stop and send a clear `USER_ACTION_REQUIRED` message. Include what the user must do, where to do it, why agent automation cannot safely do it, and how to continue after the user finishes.
@@ -109,6 +135,8 @@ python -m memorycollector.cli find-browser
 python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider gemini --target-provider chatgpt --target-provider deepseek --raw-dir runtime/agent_runs --transport cdp
 python -m memorycollector.cli cdp-status
 python -m memorycollector.cli check-logins --provider gemini --provider chatgpt --provider deepseek
+python -m memorycollector.cli integrations
+python -m memorycollector.cli collect-integration --connector github --query memory --save
 python -m memorycollector.cli cdp-open --provider gemini
 python -m memorycollector.cli cdp-collect --store data/memory_store.json --provider gemini --raw-file runtime/agent_runs/gemini_memory.md --tag agent-assisted --tag cdp-debug-chrome
 python -m memorycollector.cli snapshots --store data/memory_store.json

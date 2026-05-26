@@ -92,6 +92,32 @@ def test_cli_integrations_lists_github_connector(capsys):
     assert "mcp_ready" in captured.out
 
 
+def test_cli_capabilities_outputs_agent_discovery_json(capsys):
+    exit_code = main(["capabilities", "--json"])
+
+    captured = capsys.readouterr()
+    payload = json.loads(captured.out)
+    groups = {capability["id"]: capability for capability in payload["capabilities"]}
+    assert exit_code == 0
+    assert "web_llm_migration" in groups
+    assert "external_app_memory" in groups
+    assert "local_memory_library" in groups
+    assert "environment" in groups
+    assert "agent_surface" in groups
+    assert "migrate-fresh" in groups["web_llm_migration"]["commands"]
+    assert "collect-integration" in groups["external_app_memory"]["commands"]
+
+
+def test_cli_capabilities_outputs_readable_summary(capsys):
+    exit_code = main(["capabilities"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "agent-mounted" in captured.out
+    assert "web_llm_migration" in captured.out
+    assert "python -m memorycollector.cli migrate-fresh" in captured.out
+
+
 def test_cli_collect_integration_outputs_record_metadata(capsys, monkeypatch):
     from memorycollector.integrations import IntegrationRecord
 
@@ -118,6 +144,121 @@ def test_cli_collect_integration_outputs_record_metadata(capsys, monkeypatch):
     assert "connector_id=github" in captured.out
     assert "record_id=repo" in captured.out
     assert "title=Repo summary" in captured.out
+
+
+def test_cli_collect_integration_can_save_to_local_integration_memory_store(tmp_path, capsys, monkeypatch):
+    from memorycollector.integration_memory import JsonIntegrationMemoryStore
+    from memorycollector.integrations import IntegrationRecord
+
+    store_path = tmp_path / "integration_memory_store.json"
+
+    class FakeConnector:
+        def collect(self, *, query=None):
+            return [
+                IntegrationRecord(
+                    source_id="github",
+                    record_id="repo",
+                    title="Repo summary",
+                    text="Recent commit: Add pure memory.",
+                    created_at="2026-05-20T00:00:00+00:00",
+                    url="https://github.com/example/repo",
+                    metadata={"query": query or "", "source_type": "github_mcp", "provenance": "github.test"},
+                )
+            ]
+
+    monkeypatch.setattr("memorycollector.cli.DEFAULT_INTEGRATION_REGISTRY.get", lambda connector_id: FakeConnector())
+
+    exit_code = main(
+        [
+            "collect-integration",
+            "--connector",
+            "github",
+            "--query",
+            "memory",
+            "--save",
+            "--integration-store",
+            str(store_path),
+        ]
+    )
+
+    captured = capsys.readouterr()
+    records = JsonIntegrationMemoryStore(store_path).list_records()
+    assert exit_code == 0
+    assert "saved_count=1" in captured.out
+    assert records[0].memory_id == "github:repo"
+    assert records[0].source_type == "github_mcp"
+
+
+def test_cli_probe_integration_outputs_probe_summary(capsys, monkeypatch):
+    from memorycollector.integrations.diagnostics import IntegrationProbeResult
+
+    monkeypatch.setattr(
+        "memorycollector.cli.probe_integration_connector",
+        lambda connector_id: IntegrationProbeResult(
+            connector_id=connector_id,
+            configured=True,
+            server_reachable=True,
+            compatible=False,
+            status="tool_mismatch",
+            detail="MCP server is reachable but tool names do not match.",
+            command_env="MEMORYCOLLECTOR_MCP_GITHUB_COMMAND",
+            legacy_command_env="MEMORYCOLLECTOR_GITHUB_MCP_COMMAND",
+            command_preview="npx --yes @modelcontextprotocol/server-github",
+            expected_tools=("github.get_profile",),
+            available_tools=("search_repositories",),
+            matched_tools=(),
+            missing_tools=("github.get_profile",),
+        ),
+    )
+
+    exit_code = main(["probe-integration", "--connector", "github"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "connector_id=github" in captured.out
+    assert "status=tool_mismatch" in captured.out
+    assert "compatible=false" in captured.out
+    assert "missing_tools=github.get_profile" in captured.out
+
+
+def test_cli_probe_integration_outputs_github_auth_summary(capsys, monkeypatch):
+    from memorycollector.integrations.diagnostics import IntegrationProbeResult
+
+    monkeypatch.setattr(
+        "memorycollector.cli.probe_integration_connector",
+        lambda connector_id: IntegrationProbeResult(
+            connector_id=connector_id,
+            configured=True,
+            server_reachable=True,
+            compatible=True,
+            status="compatible",
+            detail="MCP server is reachable and expected tools are available.",
+            command_env="MEMORYCOLLECTOR_MCP_GITHUB_COMMAND",
+            legacy_command_env="MEMORYCOLLECTOR_GITHUB_MCP_COMMAND",
+            command_preview="npx --yes @modelcontextprotocol/server-github",
+            expected_tools=("search_users",),
+            available_tools=("search_users",),
+            matched_tools=("search_users",),
+            missing_tools=(),
+            auth_status="authenticated",
+            auth_detail="Authenticated as riderdecade.",
+            auth_account_login="riderdecade",
+            auth_account_name="Tao Qiang",
+            auth_account_url="https://github.com/riderdecade",
+            auth_scopes=("repo", "read:user"),
+            auth_token_env="GITHUB_PERSONAL_ACCESS_TOKEN",
+        ),
+    )
+
+    exit_code = main(["probe-integration", "--connector", "github"])
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert "auth_status=authenticated" in captured.out
+    assert "auth_account_login=riderdecade" in captured.out
+    assert "auth_account_name=Tao Qiang" in captured.out
+    assert "auth_scopes=repo,read:user" in captured.out
+    assert "auth_token_env=GITHUB_PERSONAL_ACCESS_TOKEN" in captured.out
 
 
 def test_cli_open_browser_uses_browser_connector(capsys, monkeypatch):

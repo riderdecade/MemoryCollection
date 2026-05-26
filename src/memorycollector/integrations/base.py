@@ -47,10 +47,14 @@ class NullIntegrationConnector:
 
 
 def connector_metadata(connector: IntegrationConnector) -> dict[str, object]:
-    return {
+    metadata = {
         "connector_id": connector.connector_id,
         "display_name": connector.display_name,
         "capabilities": list(connector.capabilities),
         "status": getattr(connector, "status", "available"),
         "notes": getattr(connector, "notes", ""),
     }
+    durable_memory_fields = getattr(connector, "durable_memory_fields", None)
+    if durable_memory_fields is not None:
+        metadata["durable_memory_fields"] = list(durable_memory_fields)
+    return metadata

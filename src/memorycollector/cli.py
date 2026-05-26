@@ -13,6 +13,7 @@ from memorycollector.automation.collector import (
     build_transfer_package_from_snapshot,
     validate_complete_responses,
 )
+from memorycollector.agent_surface.capabilities import build_capability_payload, render_capabilities_text
 from memorycollector.browser_detect import check_provider_logins, find_browser, list_available_browsers
 from memorycollector.connectors.cdp import DEFAULT_CDP_ENDPOINT, CdpAutomationConnector
 from memorycollector.agent_tasks import build_agent_task
@@ -21,7 +22,9 @@ from memorycollector.connectors.registry import get_connector, list_providers
 from memorycollector.connectors.web import WebAutomationConnector
 from memorycollector.extraction import CollectionReport, coerce_collection_report
 from memorycollector.freshness import validate_fresh_snapshot_for_run, validate_snapshots_are_latest_in_store
+from memorycollector.integration_memory import JsonIntegrationMemoryStore
 from memorycollector.integrations import DEFAULT_INTEGRATION_REGISTRY
+from memorycollector.integrations.diagnostics import probe_integration_connector
 from memorycollector.memory_normalization import build_pure_memory_bundle, render_pure_memory_package
 from memorycollector.memory_backends import FullSnapshotMemoryBackend
 from memorycollector.models import CaptureRequest
@@ -53,6 +56,9 @@ from memorycollector.verification import (
 )
 
 
+DEFAULT_INTEGRATION_STORE_PATH = Path(DEFAULT_STORE_PATH).with_name("integration_memory_store.json")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="memorycollector")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -61,9 +67,17 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("question-packs")
     subparsers.add_parser("integrations")
 
+    capabilities = subparsers.add_parser("capabilities")
+    capabilities.add_argument("--json", action="store_true", dest="as_json")
+
     collect_integration = subparsers.add_parser("collect-integration")
     collect_integration.add_argument("--connector", required=True)
     collect_integration.add_argument("--query")
+    collect_integration.add_argument("--save", action="store_true", help="Persist collected records to the local integration memory store.")
+    collect_integration.add_argument("--integration-store", default=str(DEFAULT_INTEGRATION_STORE_PATH))
+
+    probe_integration = subparsers.add_parser("probe-integration")
+    probe_integration.add_argument("--connector", required=True)
 
     doctor = subparsers.add_parser("doctor")
     doctor.add_argument("--store", default=str(DEFAULT_STORE_PATH))
@@ -204,6 +218,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "capabilities":
+            payload = build_capability_payload()
+            if args.as_json:
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
+            else:
+                print(render_capabilities_text(payload))
+            return 0
+
         if args.command == "providers":
             for provider in list_providers():
                 print(
@@ -232,6 +254,41 @@ def main(argv: list[str] | None = None) -> int:
             print(f"record_count={len(records)}")
             for record in records:
                 print(f"record_id={record.record_id}\ttitle={record.title}\tcreated_at={record.created_at}\turl={record.url}")
+            if args.save:
+                saved_records = JsonIntegrationMemoryStore(args.integration_store).upsert_records(records)
+                print(f"integration_store={args.integration_store}")
+                print(f"saved_count={len(saved_records)}")
+            return 0
+
+        if args.command == "probe-integration":
+            result = probe_integration_connector(args.connector)
+            print(f"connector_id={result.connector_id}")
+            print(f"status={result.status}")
+            print(f"configured={str(result.configured).lower()}")
+            print(f"server_reachable={str(result.server_reachable).lower()}")
+            print(f"compatible={str(result.compatible).lower()}")
+            print(f"command_env={result.command_env}")
+            print(f"legacy_command_env={result.legacy_command_env}")
+            if result.command_preview:
+                print(f"command_preview={result.command_preview}")
+            print(f"detail={result.detail}")
+            print(f"expected_tools={','.join(result.expected_tools)}")
+            print(f"available_tools={','.join(result.available_tools)}")
+            print(f"missing_tools={','.join(result.missing_tools)}")
+            if result.auth_status:
+                print(f"auth_status={result.auth_status}")
+            if result.auth_token_env:
+                print(f"auth_token_env={result.auth_token_env}")
+            if result.auth_account_login:
+                print(f"auth_account_login={result.auth_account_login}")
+            if result.auth_account_name:
+                print(f"auth_account_name={result.auth_account_name}")
+            if result.auth_account_url:
+                print(f"auth_account_url={result.auth_account_url}")
+            if result.auth_scopes:
+                print(f"auth_scopes={','.join(result.auth_scopes)}")
+            if result.auth_detail:
+                print(f"auth_detail={result.auth_detail}")
             return 0
 
         if args.command == "doctor":

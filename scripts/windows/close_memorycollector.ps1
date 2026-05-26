@@ -1,7 +1,9 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$ScriptsDir = Split-Path -Parent $ScriptDir
+$Root = Split-Path -Parent $ScriptsDir
 Set-Location $Root
 
 $RuntimeDir = Join-Path $Root "runtime"

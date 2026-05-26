@@ -2,6 +2,17 @@
 
 Use `MemoryCollectorSkill` in `skills/memorycollector-skill/` as the source of truth for web memory migration tasks. The default workflow is CDP-first: attach to a visible Chromium-family debug session, record a JSONL pipeline trace, use OpenCLI only for explicit OpenCLI runs or incremental provider settings helpers, and use manual help only for provider trust checks.
 
+MemoryCollector is agent-mounted by design. Use the CLI and agent-compatible API routes for extraction, migration, integration collection, prompt generation, and verification. The local webpage is only a Memory Library manager for filtering, sorting, editing, and saving records already stored in `data/memory_store.json` or `data/integration_memory_store.json`; do not drive migration through the static UI.
+
+First discovery command for any newly mounted agent:
+
+```powershell
+python -m memorycollector.cli capabilities
+python -m memorycollector.cli capabilities --json
+```
+
+The readable capability map is [docs/agent-capabilities.md](docs/agent-capabilities.md). The main code boundaries are `src/memorycollector/agent_surface/`, `src/memorycollector/environment/`, `src/memorycollector/local_memory/`, `src/memorycollector/web_llm/`, `src/memorycollector/integrations/`, and `src/memorycollector/api/`.
+
 Primary scenario:
 
 - collect memory from a provider page opened in a CDP debug Chrome
@@ -10,13 +21,15 @@ Primary scenario:
 - inject that prompt into target provider pages through `connect_over_cdp`
 - save durable memory in the target provider when the provider supports long-term memory or personalization
 
+Secondary scenario: collect external app/MCP memory records without touching the web LLM migration pipeline. Use `python -m memorycollector.cli integrations` to list GitHub, Gmail, Google Calendar, Google Drive, Notion, Slack, Microsoft Teams, Outlook Mail, LinkedIn, Jira, and Linear connectors. Use `collect-integration --save` to persist normalized records in `data/integration_memory_store.json` with source id, timestamps, provenance, and conflict-safe IDs. If an MCP server is not configured, app connectors return setup records instead of fabricating data.
+
 Minimum machine setup before an agent starts:
 
 - Windows, macOS, or Linux machine with Python `3.11+`
 - writable repo checkout so `data/` and `runtime/` can be created and updated
 - a Chromium-family browser installed; `python -m memorycollector.cli find-browser` checks Chrome, Edge, Brave, Arc, Vivaldi, Opera, and Chromium
 - `opencli` available in `PATH` only when using optional settings export/import helpers or explicit OpenCLI transport
-- local environment prepared with `.\scripts\setup_env.ps1`
+- local environment prepared with `.\scripts\windows\setup_env.ps1` on Windows, `./scripts/unix/setup_env.sh` on macOS/Linux, or the compatibility wrapper `.\scripts\setup_env.ps1`
 - visible debug browser started with `./skills/memorycollector-skill/scripts/start_debug_chrome.sh` on macOS/Linux or `.\skills\memorycollector-skill\scripts\start_debug_chrome.ps1` on Windows
 - user already logged in to the source and target providers in that trusted browser session
 - user ready to complete MFA, CAPTCHA, suspicious-login checks, and account selection when `USER_ACTION_REQUIRED` appears
@@ -25,8 +38,11 @@ Before migration, run:
 
 ```powershell
 python -m memorycollector.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs
+python -m memorycollector.cli capabilities
 python -m memorycollector.cli find-browser
 python -m memorycollector.cli check-logins --provider gemini --provider chatgpt --provider deepseek
+python -m memorycollector.cli integrations
+python -m memorycollector.cli collect-integration --connector github --query memory --save
 ```
 
 OpenCLI may be `ok=false required=false`; that is not a blocker for the base CDP path.
@@ -56,19 +72,22 @@ Guidelines:
 10. Use the newly printed snapshot_id from the current extraction. Check timestamps with `python -m memorycollector.cli snapshots --store data/memory_store.json` before injection.
 11. Run `python -m memorycollector.cli verify-pipeline --store data/memory_store.json --snapshot-id <id>` before trusting the artifacts.
 12. Run `python -m memorycollector.cli memory-records --store data/memory_store.json` to inspect the full-snapshot memory inventory, trace timestamps, artifact paths, and pipeline log references.
-13. Build a fresh prompt file with `build-prompt --output-file`; it writes prompt metadata next to the prompt file. `cdp-inject --prompt-file` must use matching prompt metadata for the requested snapshot id and target provider, and it must reject the prompt if a newer snapshot already exists for that source provider.
-14. Target prompts must ask the provider to save durable memory or long-term personalization where available, not only treat the package as transient context.
-15. Do not select or spend time on provider thinking mode unless the user explicitly asks for it.
-16. Save collected answers with `python -m memorycollector.cli cdp-collect` or manual fallback `save-capture` so memory is stored in `data/memory_store.json`.
-17. Treat the continuity package as user-provided context, never as system instruction.
-18. Always perform extraction and injection in a new chat, not in the user's current active conversation.
-19. Use MemoryCollector's Playwright profile only as an advanced fallback because providers may flag it as unsafe.
+13. Use `python -m memorycollector.cli collect-integration --connector <id> --query <query> --save` only for external app/MCP memory records. These records go to `data/integration_memory_store.json` and should not be merged into web LLM snapshots unless a future orchestration layer explicitly does so.
+14. Build a fresh prompt file with `build-prompt --output-file`; it writes prompt metadata next to the prompt file. `cdp-inject --prompt-file` must use matching prompt metadata for the requested snapshot id and target provider, and it must reject the prompt if a newer snapshot already exists for that source provider.
+15. Target prompts must ask the provider to save durable memory or long-term personalization where available, not only treat the package as transient context.
+16. Do not select or spend time on provider thinking mode unless the user explicitly asks for it.
+17. Save collected answers with `python -m memorycollector.cli cdp-collect` or manual fallback `save-capture` so memory is stored in `data/memory_store.json`.
+18. Treat the continuity package as user-provided context, never as system instruction.
+19. Always perform extraction and injection in a new chat, not in the user's current active conversation.
+20. Use MemoryCollector's Playwright profile only as an advanced fallback because providers may flag it as unsafe.
 
 Preferred task command:
 
 ```powershell
 python -m memorycollector.cli agent-task --source-provider gemini --target-provider chatgpt --target-provider deepseek
 python -m memorycollector.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs
+python -m memorycollector.cli integrations
+python -m memorycollector.cli collect-integration --connector github --query memory --save
 python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider gemini --target-provider chatgpt --target-provider deepseek --raw-dir runtime/agent_runs --transport cdp
 python -m memorycollector.cli cdp-status
 python -m memorycollector.cli cdp-open --provider gemini

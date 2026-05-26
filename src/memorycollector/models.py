@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 ProviderId = str
@@ -97,6 +97,39 @@ class OnboardingChecklistRequest(BaseModel):
 
 class IntegrationCollectRequest(BaseModel):
     query: str | None = None
+    save: bool = False
+
+
+class MemoryLibraryUpdateRequest(BaseModel):
+    title: str | None = None
+    text: str | None = None
+    summary: str | None = None
+    tags: list[str] | None = None
+
+    @field_validator("title", "text", "summary")
+    @classmethod
+    def strip_optional_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("text fields must not be blank")
+        return stripped
+
+    @field_validator("tags", mode="before")
+    @classmethod
+    def normalize_optional_tags(cls, value: Any) -> list[str] | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            value = [part.strip() for part in value.split(",")]
+        return [str(tag).strip() for tag in value if str(tag).strip()]
+
+    @model_validator(mode="after")
+    def at_least_one_change(self) -> "MemoryLibraryUpdateRequest":
+        if self.title is None and self.text is None and self.summary is None and self.tags is None:
+            raise ValueError("at least one memory field must be provided")
+        return self
 
 
 class BrowserOpenRequest(BaseModel):

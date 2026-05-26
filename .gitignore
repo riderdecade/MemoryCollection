@@ -11,6 +11,7 @@ runtime/
 data/memory_store.json
 data/*.bak
 !data/.gitkeep
+local.env
 
 *.log
 *.pid

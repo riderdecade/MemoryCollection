@@ -6,19 +6,58 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_startup_scripts_reuse_shared_setup_script():
     setup_script = ROOT / "scripts" / "setup_env.ps1"
-    open_script = ROOT / "open_memorycollector.ps1"
-    start_script = ROOT / "start_memorycollector.ps1"
+    canonical_setup_script = ROOT / "scripts" / "windows" / "setup_env.ps1"
+    canonical_open_script = ROOT / "scripts" / "windows" / "open_memorycollector.ps1"
+    canonical_start_script = ROOT / "scripts" / "windows" / "start_memorycollector.ps1"
+    canonical_close_script = ROOT / "scripts" / "windows" / "close_memorycollector.ps1"
+    canonical_open_bat = ROOT / "scripts" / "windows" / "Open MemoryCollector.bat"
+    canonical_close_bat = ROOT / "scripts" / "windows" / "Close MemoryCollector.bat"
+    root_launchers = [
+        ROOT / "open_memorycollector.ps1",
+        ROOT / "start_memorycollector.ps1",
+        ROOT / "close_memorycollector.ps1",
+        ROOT / "Open MemoryCollector.bat",
+        ROOT / "Close MemoryCollector.bat",
+    ]
 
     assert setup_script.exists()
-    setup_text = setup_script.read_text(encoding="utf-8")
+    assert canonical_setup_script.exists()
+    assert canonical_open_script.exists()
+    assert canonical_start_script.exists()
+    assert canonical_close_script.exists()
+    assert canonical_open_bat.exists()
+    assert canonical_close_bat.exists()
+
+    for launcher in root_launchers:
+        assert not launcher.exists()
+
+    setup_text = canonical_setup_script.read_text(encoding="utf-8")
     assert "pip install -e" in setup_text
     assert "playwright install chromium" in setup_text
+    assert "scripts\\windows\\setup_env.ps1" in setup_script.read_text(encoding="utf-8")
 
-    for script in [open_script, start_script]:
+    for script in [canonical_open_script, canonical_start_script, canonical_close_script]:
         text = script.read_text(encoding="utf-8")
-        assert "setup_env.ps1" in text
         assert "pip install -e" not in text
         assert "playwright install chromium" not in text
+
+    assert "open_memorycollector.ps1" in canonical_open_bat.read_text(encoding="utf-8")
+    assert "close_memorycollector.ps1" in canonical_close_bat.read_text(encoding="utf-8")
+
+
+def test_unix_scripts_cover_setup_and_dev_server():
+    setup_script = ROOT / "scripts" / "unix" / "setup_env.sh"
+    start_script = ROOT / "scripts" / "unix" / "start_memorycollector.sh"
+
+    assert setup_script.exists()
+    assert start_script.exists()
+    setup_text = setup_script.read_text(encoding="utf-8")
+    start_text = start_script.read_text(encoding="utf-8")
+    assert setup_text.startswith("#!/usr/bin/env bash")
+    assert "pip install -e" in setup_text
+    assert "playwright install chromium" in setup_text
+    assert start_text.startswith("#!/usr/bin/env bash")
+    assert "uvicorn memorycollector.app:app" in start_text
 
 
 def test_debug_browser_scripts_cover_windows_and_macos_linux():

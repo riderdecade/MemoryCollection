@@ -2,6 +2,17 @@
 
 Use `MemoryCollectorSkill` in `skills/memorycollector-skill/` as the source of truth for web LLM memory migration tasks. Default to the CDP-first `migrate-fresh --transport cdp` workflow. OpenCLI is optional and should be used only for explicit OpenCLI runs or incremental provider settings helpers.
 
+MemoryCollector is an agent-mounted CLI/API workflow. The local webpage is only a Memory Library manager for stored web snapshots and external app records; do not use it for extraction, migration, transfer prompt generation, browser automation, or onboarding.
+
+Start by discovering capabilities:
+
+```powershell
+python -m memorycollector.cli capabilities
+python -m memorycollector.cli capabilities --json
+```
+
+The readable capability map is [docs/agent-capabilities.md](docs/agent-capabilities.md). Code domains are split across `src/memorycollector/agent_surface/`, `src/memorycollector/environment/`, `src/memorycollector/local_memory/`, `src/memorycollector/web_llm/`, `src/memorycollector/integrations/`, and `src/memorycollector/api/`.
+
 For ChatGPT, Gemini, Claude, DeepSeek, and similar provider web pages, prefer a user-visible Chromium-family browser launched with Chrome DevTools Protocol.
 
 macOS/Linux:
@@ -32,8 +43,11 @@ Prefer these MemoryCollector commands before writing custom browser automation:
 
 ```powershell
 python -m memorycollector.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs
+python -m memorycollector.cli capabilities
 python -m memorycollector.cli find-browser
 python -m memorycollector.cli check-logins --provider gemini --provider chatgpt --provider deepseek
+python -m memorycollector.cli integrations
+python -m memorycollector.cli collect-integration --connector github --query memory --save
 python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider gemini --target-provider chatgpt --target-provider deepseek --raw-dir runtime/agent_runs --transport cdp
 python -m memorycollector.cli cdp-status
 python -m memorycollector.cli cdp-open --provider gemini
@@ -45,6 +59,8 @@ python -m memorycollector.cli memory-records --store data/memory_store.json
 ```
 
 Do not default to a fresh Playwright-managed browser profile for provider login flows. A visible debug Chrome lets the user complete login, CAPTCHA, MFA, and suspicious-device checks manually, then lets the agent continue through CDP.
+
+External app/MCP memory is separate from web LLM migration. Use `integrations` and `collect-integration --save` for GitHub, Gmail, Google Calendar, Google Drive, Notion, Slack, Microsoft Teams, Outlook Mail, LinkedIn, Jira, and Linear records. Saved records go to `data/integration_memory_store.json` with source ids, timestamps, provenance, and conflict-safe upserts. Do not ask for tokens in chat; MCP credentials must stay in the user-configured MCP server or local environment.
 
 Preferred workflow:
 

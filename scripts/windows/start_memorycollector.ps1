@@ -1,11 +1,13 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$ScriptsDir = Split-Path -Parent $ScriptDir
+$Root = Split-Path -Parent $ScriptsDir
 Set-Location $Root
 
 $RuntimeDir = Join-Path $Root "runtime"
-$SetupScript = Join-Path $Root "scripts\setup_env.ps1"
+$SetupScript = Join-Path $Root "scripts\windows\setup_env.ps1"
 
 if (-not (Test-Path $RuntimeDir)) {
     New-Item -ItemType Directory -Path $RuntimeDir | Out-Null
