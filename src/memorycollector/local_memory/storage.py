@@ -37,6 +37,20 @@ class JsonSnapshotStore:
                 return snapshot
         raise SnapshotNotFoundError(snapshot_id)
 
+    def delete(self, snapshot_id: str) -> MemorySnapshot:
+        snapshots = self._load()
+        kept: list[MemorySnapshot] = []
+        deleted: MemorySnapshot | None = None
+        for snapshot in snapshots:
+            if snapshot.id == snapshot_id and deleted is None:
+                deleted = snapshot
+                continue
+            kept.append(snapshot)
+        if deleted is None:
+            raise SnapshotNotFoundError(snapshot_id)
+        self._write(kept)
+        return deleted
+
     def latest_for_source_provider(self, source_provider: str) -> MemorySnapshot | None:
         snapshots = [snapshot for snapshot in self._load() if snapshot.source_provider == source_provider]
         if not snapshots:

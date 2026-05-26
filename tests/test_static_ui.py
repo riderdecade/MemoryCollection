@@ -43,7 +43,9 @@ def test_static_ui_exposes_memory_library_controls():
     assert "memoryStoreFilter" in index
     assert "memorySortOrder" in index
     assert "memoryEditorForm" in index
+    assert "deleteMemoryButton" in index
     assert "/api/memory-library/records" in script
     assert "saveMemoryRecord" in script
+    assert "deleteMemoryRecord" in script
     assert ".memory-library" in styles
     assert ".memory-editor" in styles

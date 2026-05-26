@@ -56,6 +56,21 @@ def test_health_endpoint(tmp_path):
     assert response.json()["ok"] is True
 
 
+def test_cors_preflight_allows_delete_for_memory_library(tmp_path):
+    client = _client(tmp_path)
+
+    response = client.options(
+        "/api/memory-library/records/snapshot:test-id",
+        headers={
+            "Origin": "https://chatgpt.com",
+            "Access-Control-Request-Method": "DELETE",
+        },
+    )
+
+    assert response.status_code == 200
+    assert "DELETE" in response.headers["access-control-allow-methods"]
+
+
 def test_providers_include_mainstream_web_models(tmp_path):
     client = _client(tmp_path)
 
@@ -401,6 +416,41 @@ def test_integration_collect_endpoint_can_save_records(tmp_path, monkeypatch):
     assert records[0].provenance == "gmail.test"
 
 
+def test_integration_collect_endpoint_saves_records_by_default(tmp_path, monkeypatch):
+    from memorycollector.integration_memory import JsonIntegrationMemoryStore
+
+    integration_store_path = tmp_path / "integration_memory_store.json"
+    client = _client(
+        tmp_path,
+        automation_connector=FakeAutomationConnector(),
+        integration_store_path=integration_store_path,
+    )
+
+    class FakeIntegrationConnector:
+        def collect(self, *, query=None):
+            from memorycollector.integrations import IntegrationRecord
+
+            return [
+                IntegrationRecord(
+                    source_id="google_calendar",
+                    record_id="event-1",
+                    title="Deadline",
+                    text="Important deadline.",
+                    created_at="2026-05-20T00:00:00+00:00",
+                    metadata={"query": query or "", "source_type": "google_api", "provenance": "calendar.test"},
+                )
+            ]
+
+    monkeypatch.setattr("memorycollector.app.DEFAULT_INTEGRATION_REGISTRY.get", lambda connector_id: FakeIntegrationConnector())
+
+    response = client.post("/api/integrations/google_calendar/collect", json={"query": "deadlines"})
+
+    records = JsonIntegrationMemoryStore(integration_store_path).list_records()
+    assert response.status_code == 200
+    assert response.json()["saved_count"] == 1
+    assert records[0].memory_id == "google_calendar:event-1"
+
+
 def test_memory_library_endpoint_lists_snapshots_and_integration_records(tmp_path):
     from memorycollector.integration_memory import JsonIntegrationMemoryStore
     from memorycollector.integrations import IntegrationRecord
@@ -500,6 +550,52 @@ def test_memory_library_patch_persists_integration_record(tmp_path):
     assert stored.text == "Edited event context."
     assert stored.metadata["tags"] == ["calendar", "edited"]
     assert stored.metadata["updated_by"] == "memory_library"
+
+
+def test_memory_library_delete_removes_snapshot_record(tmp_path):
+    from memorycollector.storage import JsonSnapshotStore, SnapshotNotFoundError
+
+    client = _client(tmp_path)
+    capture_response = client.post(
+        "/api/captures",
+        json={"source_provider": "chatgpt", "raw_text": "Delete me.", "tags": ["temp"]},
+    )
+    snapshot_id = capture_response.json()["snapshot"]["id"]
+
+    response = client.delete(f"/api/memory-library/records/snapshot:{snapshot_id}")
+
+    assert response.status_code == 200
+    assert response.json()["deleted"]["memory_id"] == f"snapshot:{snapshot_id}"
+    with pytest.raises(SnapshotNotFoundError):
+        JsonSnapshotStore(tmp_path / "memory_store.json").get(snapshot_id)
+
+
+def test_memory_library_delete_removes_integration_record(tmp_path):
+    from memorycollector.integration_memory import JsonIntegrationMemoryStore
+    from memorycollector.integrations import IntegrationRecord
+
+    integration_store_path = tmp_path / "integration_memory_store.json"
+    store = JsonIntegrationMemoryStore(integration_store_path)
+    store.upsert_records(
+        [
+            IntegrationRecord(
+                source_id="gmail",
+                record_id="msg-1",
+                title="Delete email",
+                text="Delete this memory.",
+                created_at="2026-05-26T09:00:00+00:00",
+                metadata={"source_type": "google_api"},
+            )
+        ]
+    )
+    client = _client(tmp_path, integration_store_path=integration_store_path)
+
+    response = client.delete("/api/memory-library/records/integration:gmail:msg-1")
+
+    assert response.status_code == 200
+    assert response.json()["deleted"]["memory_id"] == "integration:gmail:msg-1"
+    with pytest.raises(KeyError):
+        store.get_record("gmail:msg-1")
 
 
 def test_shutdown_route_is_registered_without_exiting_tests(tmp_path):

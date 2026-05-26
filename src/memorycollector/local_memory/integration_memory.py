@@ -91,6 +91,20 @@ class JsonIntegrationMemoryStore:
         self._write(records)
         return record
 
+    def delete_record(self, memory_id: str) -> IntegrationMemoryRecord:
+        records = self._load()
+        kept: list[IntegrationMemoryRecord] = []
+        deleted: IntegrationMemoryRecord | None = None
+        for record in records:
+            if record.memory_id == memory_id and deleted is None:
+                deleted = record
+                continue
+            kept.append(record)
+        if deleted is None:
+            raise KeyError(memory_id)
+        self._write(kept)
+        return deleted
+
     def _load(self) -> list[IntegrationMemoryRecord]:
         if not self.store_path.exists():
             return []

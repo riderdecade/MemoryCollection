@@ -18,6 +18,7 @@ const elements = {
   memoryTagsInput: document.querySelector("#memoryTagsInput"),
   memorySummaryInput: document.querySelector("#memorySummaryInput"),
   memoryTextInput: document.querySelector("#memoryTextInput"),
+  deleteMemoryButton: document.querySelector("#deleteMemoryButton"),
   refreshMemoryButton: document.querySelector("#refreshMemoryButton"),
   toast: document.querySelector("#toast"),
 };
@@ -179,6 +180,29 @@ async function saveMemoryRecord(event) {
   showToast("Memory saved");
 }
 
+async function deleteMemoryRecord() {
+  const record = state.memoryRecords.find((item) => item.memory_id === state.activeMemoryId);
+  if (!record) {
+    showToast("Select a memory record");
+    return;
+  }
+  const confirmed = window.confirm(`Delete memory \"${record.title || record.memory_id}\"? This cannot be undone.`);
+  if (!confirmed) {
+    return;
+  }
+
+  await api(`/api/memory-library/records/${encodeURIComponent(record.memory_id)}`, {
+    method: "DELETE",
+  });
+
+  state.memoryRecords = state.memoryRecords.filter((item) => item.memory_id !== record.memory_id);
+  const nextRecord = sortedMemoryRecords()[0];
+  state.activeMemoryId = nextRecord ? nextRecord.memory_id : null;
+  renderMemoryRecords();
+  await loadMemorySources();
+  showToast("Memory deleted");
+}
+
 function showToast(message) {
   elements.toast.textContent = message;
   elements.toast.classList.add("visible");
@@ -223,6 +247,7 @@ elements.memorySourceFilter.addEventListener("change", () => loadMemoryRecords()
 elements.memoryStoreFilter.addEventListener("change", () => loadMemoryRecords().catch((error) => showToast(error.message)));
 elements.memorySortOrder.addEventListener("change", renderMemoryRecords);
 elements.memoryEditorForm.addEventListener("submit", (event) => saveMemoryRecord(event).catch((error) => showToast(error.message)));
+elements.deleteMemoryButton.addEventListener("click", () => deleteMemoryRecord().catch((error) => showToast(error.message)));
 
 window.addEventListener("DOMContentLoaded", () => {
   if (window.lucide) {

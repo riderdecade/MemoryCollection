@@ -197,6 +197,12 @@ button {
   gap: 12px;
 }
 
+.memory-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .memory-editor-fields[hidden],
 .memory-editor-empty[hidden] {
   display: none;
@@ -241,6 +247,7 @@ textarea:focus {
 }
 
 .primary-button,
+.danger-button,
 .icon-button {
   display: inline-flex;
   align-items: center;
@@ -258,6 +265,14 @@ textarea:focus {
   color: #ffffff;
 }
 
+.danger-button {
+  min-height: 42px;
+  padding: 0 14px;
+  border-color: rgba(159, 61, 47, 0.28);
+  background: rgba(159, 61, 47, 0.08);
+  color: var(--danger);
+}
+
 .icon-button {
   width: 38px;
   height: 38px;
@@ -267,6 +282,7 @@ textarea:focus {
 }
 
 .primary-button svg,
+.danger-button svg,
 .icon-button svg {
   width: 18px;
   height: 18px;

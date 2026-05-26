@@ -49,7 +49,7 @@ def create_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=TRUSTED_BROWSER_ORIGINS,
-        allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["content-type"],
     )
 

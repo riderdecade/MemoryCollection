@@ -73,7 +73,8 @@ def build_parser() -> argparse.ArgumentParser:
     collect_integration = subparsers.add_parser("collect-integration")
     collect_integration.add_argument("--connector", required=True)
     collect_integration.add_argument("--query")
-    collect_integration.add_argument("--save", action="store_true", help="Persist collected records to the local integration memory store.")
+    collect_integration.add_argument("--save", action="store_true", default=True, help="Persist collected records to the local integration memory store.")
+    collect_integration.add_argument("--no-save", action="store_false", dest="save", help="Print collected records without persisting them.")
     collect_integration.add_argument("--integration-store", default=str(DEFAULT_INTEGRATION_STORE_PATH))
 
     probe_integration = subparsers.add_parser("probe-integration")

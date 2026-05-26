@@ -33,3 +33,11 @@ def register_memory_library_routes(app: FastAPI, memory_library: MemoryLibrary) 
         except (SnapshotNotFoundError, KeyError) as error:
             raise HTTPException(status_code=404, detail="Memory record not found") from error
         return {"record": record.as_dict()}
+
+    @app.delete("/api/memory-library/records/{memory_id:path}")
+    def delete_memory_library_record(memory_id: str) -> dict[str, dict]:
+        try:
+            record = memory_library.delete_record(memory_id)
+        except (SnapshotNotFoundError, KeyError) as error:
+            raise HTTPException(status_code=404, detail="Memory record not found") from error
+        return {"deleted": record.as_dict()}

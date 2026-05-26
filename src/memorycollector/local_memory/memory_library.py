@@ -94,6 +94,13 @@ class MemoryLibrary:
             return self._update_integration(memory_id.removeprefix("integration:"), update)
         raise KeyError(memory_id)
 
+    def delete_record(self, memory_id: str) -> MemoryLibraryRecord:
+        if memory_id.startswith("snapshot:"):
+            return _record_from_snapshot(self.snapshot_store.delete(memory_id.removeprefix("snapshot:")))
+        if memory_id.startswith("integration:"):
+            return _record_from_integration(self.integration_store.delete_record(memory_id.removeprefix("integration:")))
+        raise KeyError(memory_id)
+
     def _update_snapshot(self, snapshot_id: str, update: MemoryLibraryUpdate) -> MemoryLibraryRecord:
         snapshot = self.snapshot_store.get(snapshot_id)
         metadata = dict(snapshot.metadata)

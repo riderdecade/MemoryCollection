@@ -97,7 +97,7 @@ class OnboardingChecklistRequest(BaseModel):
 
 class IntegrationCollectRequest(BaseModel):
     query: str | None = None
-    save: bool = False
+    save: bool = True
 
 
 class MemoryLibraryUpdateRequest(BaseModel):

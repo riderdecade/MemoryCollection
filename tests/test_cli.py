@@ -118,8 +118,10 @@ def test_cli_capabilities_outputs_readable_summary(capsys):
     assert "python -m memorycollector.cli migrate-fresh" in captured.out
 
 
-def test_cli_collect_integration_outputs_record_metadata(capsys, monkeypatch):
+def test_cli_collect_integration_outputs_record_metadata(tmp_path, capsys, monkeypatch):
     from memorycollector.integrations import IntegrationRecord
+
+    monkeypatch.setattr("memorycollector.cli.DEFAULT_INTEGRATION_STORE_PATH", tmp_path / "integration_memory_store.json")
 
     class FakeConnector:
         def collect(self, *, query=None):
@@ -144,6 +146,7 @@ def test_cli_collect_integration_outputs_record_metadata(capsys, monkeypatch):
     assert "connector_id=github" in captured.out
     assert "record_id=repo" in captured.out
     assert "title=Repo summary" in captured.out
+    assert "saved_count=1" in captured.out
 
 
 def test_cli_collect_integration_can_save_to_local_integration_memory_store(tmp_path, capsys, monkeypatch):
@@ -187,6 +190,37 @@ def test_cli_collect_integration_can_save_to_local_integration_memory_store(tmp_
     assert "saved_count=1" in captured.out
     assert records[0].memory_id == "github:repo"
     assert records[0].source_type == "github_mcp"
+
+
+def test_cli_collect_integration_saves_by_default(tmp_path, capsys, monkeypatch):
+    from memorycollector.integration_memory import JsonIntegrationMemoryStore
+    from memorycollector.integrations import IntegrationRecord
+
+    store_path = tmp_path / "integration_memory_store.json"
+    monkeypatch.setattr("memorycollector.cli.DEFAULT_INTEGRATION_STORE_PATH", store_path)
+
+    class FakeConnector:
+        def collect(self, *, query=None):
+            return [
+                IntegrationRecord(
+                    source_id="gmail",
+                    record_id="thread-1",
+                    title="Thread summary",
+                    text="Decision preserved.",
+                    created_at="2026-05-20T00:00:00+00:00",
+                    metadata={"query": query or "", "source_type": "google_api", "provenance": "gmail.test"},
+                )
+            ]
+
+    monkeypatch.setattr("memorycollector.cli.DEFAULT_INTEGRATION_REGISTRY.get", lambda connector_id: FakeConnector())
+
+    exit_code = main(["collect-integration", "--connector", "gmail", "--query", "memory"])
+
+    captured = capsys.readouterr()
+    records = JsonIntegrationMemoryStore(store_path).list_records()
+    assert exit_code == 0
+    assert "saved_count=1" in captured.out
+    assert records[0].memory_id == "gmail:thread-1"
 
 
 def test_cli_probe_integration_outputs_probe_summary(capsys, monkeypatch):

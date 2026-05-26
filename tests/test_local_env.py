@@ -1,8 +1,17 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from memorycollector.integrations.github import probe_github_account_connection
 from memorycollector.integrations.mcp_client import StdioMcpToolClient, mcp_client_from_environment
-from memorycollector.local_env import load_local_env
+from memorycollector.local_env import DEFAULT_LOCAL_ENV_PATH, PROJECT_ROOT, load_local_env
+
+
+def test_default_local_env_path_points_to_repository_root():
+    root = Path(__file__).resolve().parents[1]
+
+    assert PROJECT_ROOT == root
+    assert DEFAULT_LOCAL_ENV_PATH == root / "local.env"
 
 
 def test_load_local_env_parses_file_and_preserves_existing_values(tmp_path):
