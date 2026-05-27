@@ -73,6 +73,8 @@ class ProviderInfo(BaseModel):
     supports_web_automation: bool = False
     default_question_pack_id: str = "full_memory"
     automation_status: str = "manual"
+    provider_family: str = "global_web_llm"
+    region: str = "global"
     capabilities: list[str] = Field(default_factory=list)
     start_url: str | None = None
     onboarding_steps: list[dict[str, Any]] = Field(default_factory=list)

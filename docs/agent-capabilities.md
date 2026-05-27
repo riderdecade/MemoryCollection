@@ -29,6 +29,8 @@ Commands:
 
 Boundary: uses `data/memory_store.json` and `runtime/agent_runs/`. It should not depend on GitHub, Gmail, Calendar, or other external app connectors.
 
+Domestic web model adapters currently include DeepSeek, Kimi, Doubao, Qwen, and Yuanbao. DeepSeek is verified; the other domestic providers are experimental until real CDP source and target runs are completed in a logged-in debug Chrome session. The repeatable matrix is documented in [docs/plans/2026-05-27-domestic-provider-agent-expansion.md](plans/2026-05-27-domestic-provider-agent-expansion.md).
+
 ### external_app_memory
 
 Purpose: collect optional memory records from GitHub, Gmail, Google Calendar, Drive, Notion, Slack, Teams, Outlook, LinkedIn, Jira, Linear, and future MCP/app connectors.
@@ -40,6 +42,8 @@ Commands:
 - `collect-integration`
 
 Boundary: uses `data/integration_memory_store.json`. These records stay separate from web LLM snapshots unless a future orchestration layer explicitly merges them.
+
+Gmail / Google Calendar local OAuth setup is documented in [docs/google-workspace-local-setup.md](docs/google-workspace-local-setup.md). Use `collect-integration --connector gmail --save` or `collect-integration --connector google_calendar --save` to persist app records into the editable Memory Library.
 
 ### local_memory_library
 
@@ -79,10 +83,13 @@ Commands:
 
 Boundary: outputs instructions and checks; it does not collect or inject memory by itself.
 
+Supported agent-product profiles are exposed in `capabilities --json` under `agent_products`. The current set includes Codex, Cursor, Claude Code / cc, GitHub Copilot Chat, Hermes-style agents, and OpenClaw-style agents. This surface describes agent mounting behavior and stays separate from web LLM provider selectors.
+
 ## Folder Map
 
 ```text
 src/memorycollector/agent_surface/   agent task, onboarding, capability discovery
+src/memorycollector/agent_surface/products.py   supported agent-product mounting profiles
 src/memorycollector/environment/     local env, browser detection, CDP readiness helpers
 src/memorycollector/local_memory/    JSON stores and Memory Library adapter
 src/memorycollector/web_llm/         provider profiles, questions, extraction, transfer, verification

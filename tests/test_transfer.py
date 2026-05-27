@@ -4,6 +4,9 @@ from memorycollector.models import MemorySnapshot
 from memorycollector.transfer import build_settings_import_text, build_transfer_prompt
 
 
+DOMESTIC_TARGETS = ("deepseek", "kimi", "doubao", "qwen", "yuanbao")
+
+
 def _snapshot() -> MemorySnapshot:
     return MemorySnapshot(
         id="snap-1",
@@ -116,6 +119,14 @@ def test_build_transfer_prompt_uses_transfer_package_without_duplicate_payloads(
 def test_build_transfer_prompt_rejects_empty_snapshot_list():
     with pytest.raises(ValueError, match="at least one snapshot"):
         build_transfer_prompt("gemini", [])
+
+
+def test_build_transfer_prompt_names_each_domestic_target_provider():
+    for target_provider in DOMESTIC_TARGETS:
+        prompt = build_transfer_prompt(target_provider, [_snapshot()])
+        assert f"Target provider: {target_provider}" not in prompt
+        assert "Source provider: ChatGPT" in prompt
+        assert "save durable memory" in prompt
 
 
 def test_build_settings_import_text_is_structured_and_compact():

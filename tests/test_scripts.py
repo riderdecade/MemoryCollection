@@ -29,7 +29,7 @@ def test_startup_scripts_reuse_shared_setup_script():
     assert canonical_close_bat.exists()
 
     for launcher in root_launchers:
-        assert not launcher.exists()
+        assert launcher.exists()
 
     setup_text = canonical_setup_script.read_text(encoding="utf-8")
     assert "pip install -e" in setup_text
@@ -41,8 +41,23 @@ def test_startup_scripts_reuse_shared_setup_script():
         assert "pip install -e" not in text
         assert "playwright install chromium" not in text
 
+    assert "scripts\\windows\\open_memorycollector.ps1" in (ROOT / "open_memorycollector.ps1").read_text(encoding="utf-8")
+    assert "scripts\\windows\\start_memorycollector.ps1" in (ROOT / "start_memorycollector.ps1").read_text(encoding="utf-8")
+    assert "scripts\\windows\\close_memorycollector.ps1" in (ROOT / "close_memorycollector.ps1").read_text(encoding="utf-8")
+    assert "scripts\\windows\\Open MemoryCollector.bat" in (ROOT / "Open MemoryCollector.bat").read_text(encoding="utf-8")
+    assert "scripts\\windows\\Close MemoryCollector.bat" in (ROOT / "Close MemoryCollector.bat").read_text(encoding="utf-8")
+
     assert "open_memorycollector.ps1" in canonical_open_bat.read_text(encoding="utf-8")
     assert "close_memorycollector.ps1" in canonical_close_bat.read_text(encoding="utf-8")
+
+
+def test_windows_setup_script_only_returns_python_path_to_callers():
+    setup_script = ROOT / "scripts" / "windows" / "setup_env.ps1"
+
+    setup_text = setup_script.read_text(encoding="utf-8")
+
+    assert setup_text.count("| Out-Host") >= 3
+    assert "Write-Output $VenvPython" in setup_text
 
 
 def test_unix_scripts_cover_setup_and_dev_server():

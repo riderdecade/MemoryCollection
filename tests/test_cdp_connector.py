@@ -305,6 +305,39 @@ ChatGPT 也可能会犯错。请核查重要信息。查看 你的隐私选择�
         )
 
 
+def test_cdp_wait_for_latest_answer_sanitizes_doubao_conversation_diff(monkeypatch):
+    page = FakeCdpPage()
+    page.emit_new_answer = False
+    page.submitted = True
+    page.conversation_delta = """
+回复ALPHA
+内容由豆包 AI 生成，请仔细甄别
+下载电脑版
+Reply with exactly ALPHA and nothing else.
+ALPHA
+快速
+超能模式
+Beta
+PPT 生成
+AI 表格
+图像生成
+更多
+"""
+    monkeypatch.setattr(cdp.time, "monotonic", lambda: page.now)
+
+    answer = _wait_for_latest_answer(
+        page,
+        "doubao",
+        page.before_text,
+        timeout_seconds=5.0,
+        submitted_prompt="Reply with exactly ALPHA and nothing else.",
+        allow_conversation_diff=True,
+        heartbeat_seconds=2.0,
+    )
+
+    assert answer == "ALPHA"
+
+
 def test_cdp_collect_question_pack_reports_submit_wait_and_completion(monkeypatch):
     page = FakeCdpPage()
     events: list[dict[str, object]] = []
@@ -326,6 +359,37 @@ def test_cdp_collect_question_pack_reports_submit_wait_and_completion(monkeypatc
     assert "completed" in statuses
 
 
+def test_cdp_collect_question_pack_uses_doubao_conversation_diff_fallback(monkeypatch):
+    page = FakeCdpPage()
+    page.emit_new_answer = False
+    expected_answer = "A durable preference is that MemoryCollector migrations must preserve structured continuity."
+    page.conversation_delta = """
+回复结构化连续性偏好
+内容由豆包 AI 生成，请仔细甄别
+下载电脑版
+Summarize one durable preference in a full sentence.
+A durable preference is that MemoryCollector migrations must preserve structured continuity.
+快速
+超能模式
+Beta
+PPT 生成
+AI 表格
+图像生成
+更多
+"""
+    monkeypatch.setattr(cdp.time, "monotonic", lambda: page.now)
+    connector = CdpAutomationConnector()
+
+    responses = connector._collect_question_pack_in_context(
+        FakeCdpContext(page),
+        "doubao",
+        [SimpleNamespace(id="memory_index", text="Summarize one durable preference in a full sentence.")],
+    )
+
+    assert responses[0].status == "completed"
+    assert responses[0].answer_text == expected_answer
+
+
 def test_cdp_inject_prompt_reports_page_and_input_readiness(monkeypatch):
     page = FakeCdpPage()
     events: list[dict[str, object]] = []
@@ -345,6 +409,20 @@ def test_cdp_inject_prompt_reports_page_and_input_readiness(monkeypatch):
     assert "submitted" in statuses
     assert "response_stable" in statuses
     assert all(event.get("stage") == "target_inject" for event in events)
+
+
+def test_cdp_inject_prompt_accepts_conversation_diff_when_assistant_selectors_do_not_change(monkeypatch):
+    page = FakeCdpPage()
+    page.emit_new_answer = False
+    page.conversation_delta = "target provider acknowledged the memory import and saved durable preferences"
+    monkeypatch.setattr(cdp.time, "monotonic", lambda: page.now)
+    connector = CdpAutomationConnector()
+
+    result = connector._inject_prompt_in_context(FakeCdpContext(page), "doubao", "memory transfer prompt")
+
+    assert result["ok"] is True
+    assert result["provider_id"] == "doubao"
+    assert result["ack_chars"] >= len("target provider acknowledged the memory import")
 
 
 def test_cdp_ensure_new_chat_raises_when_existing_chat_cannot_be_cleared():
@@ -400,6 +478,7 @@ def test_cdp_fill_and_submit_does_not_treat_draft_text_as_submission(monkeypatch
 def test_cdp_inject_prompt_requires_new_assistant_ack(monkeypatch):
     page = FakeCdpPage()
     page.emit_new_answer = False
+    page.conversation_delta = "memory transfer prompt"
     monkeypatch.setattr(cdp.time, "monotonic", lambda: page.now)
     connector = CdpAutomationConnector()
 

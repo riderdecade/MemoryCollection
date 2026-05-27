@@ -1,7 +1,12 @@
 import threading
 
-from memorycollector.connectors.web import PROVIDER_URLS, WebAutomationConnector, _open_new_chat_page, _wait_for_input_box
+from memorycollector.connectors.cdp import _assistant_texts, _ensure_new_chat, _fill_and_submit, _wait_for_input_box as _cdp_wait_for_input_box
+from memorycollector.connectors.web import PROVIDER_URLS, WebAutomationConnector, _find_input_box, _open_new_chat_page, _wait_for_input_box
 from memorycollector.question_packs import MemoryQuestion
+from memorycollector.provider_profiles import get_provider_profile
+
+
+DOMESTIC_WEB_MODEL_IDS = ("deepseek", "kimi", "doubao", "qwen", "yuanbao")
 
 
 class FakeInputBox:
@@ -38,8 +43,176 @@ class FakeContextWithExistingPage:
         raise Exception("BrowserContext.new_page: Protocol error (Target.createTarget): Failed to open a new tab")
 
 
+class SyntheticElement:
+    def __init__(self, page, kind: str, text: str = ""):
+        self.page = page
+        self.kind = kind
+        self.text = text
+        self.value = text
+
+    def wait_for(self, state: str = "visible", timeout: int = 0):
+        return None
+
+    def bounding_box(self):
+        return {"width": 320, "height": 48}
+
+    def click(self):
+        if self.kind == "send":
+            self.page.submitted_prompts.append(self.page.input_element.value)
+            self.page.input_element.value = ""
+            self.page.conversation_text += "\nSubmitted prompt"
+        if self.kind == "new_chat":
+            self.page.new_chat_clicked = True
+
+    def fill(self, text: str):
+        self.value = text
+
+    def press(self, key: str):
+        if key == "Enter":
+            self.page.submitted_prompts.append(self.value)
+            self.value = ""
+            self.page.conversation_text += "\nSubmitted prompt"
+
+    def input_value(self, timeout: int = 0):
+        return self.value
+
+    def inner_text(self, timeout: int = 0):
+        return self.text or self.value
+
+    def text_content(self, timeout: int = 0):
+        return self.inner_text(timeout=timeout)
+
+    def is_enabled(self, timeout: int = 0):
+        return True
+
+
+class SyntheticLocator:
+    def __init__(self, elements):
+        self.elements = elements
+
+    @property
+    def first(self):
+        return self.nth(0)
+
+    @property
+    def last(self):
+        return self.nth(len(self.elements) - 1)
+
+    def count(self):
+        return len(self.elements)
+
+    def nth(self, index: int):
+        if not self.elements:
+            raise RuntimeError("no synthetic element")
+        return self.elements[index]
+
+    def wait_for(self, state: str = "visible", timeout: int = 0):
+        return self.nth(0).wait_for(state=state, timeout=timeout)
+
+    def bounding_box(self):
+        return self.nth(0).bounding_box()
+
+    def click(self):
+        return self.nth(0).click()
+
+    def fill(self, text: str):
+        return self.nth(0).fill(text)
+
+    def press(self, key: str):
+        return self.nth(0).press(key)
+
+    def input_value(self, timeout: int = 0):
+        return self.nth(0).input_value(timeout=timeout)
+
+    def inner_text(self, timeout: int = 0):
+        return self.nth(0).inner_text(timeout=timeout)
+
+    def text_content(self, timeout: int = 0):
+        return self.nth(0).text_content(timeout=timeout)
+
+    def is_enabled(self, timeout: int = 0):
+        return self.nth(0).is_enabled(timeout=timeout)
+
+
+class SyntheticProviderPage:
+    def __init__(self, provider_id: str):
+        self.profile = get_provider_profile(provider_id)
+        self.url = self.profile.start_url
+        self.new_chat_clicked = False
+        self.submitted_prompts = []
+        self.conversation_text = "Existing page text"
+        self.input_element = SyntheticElement(self, "input")
+        self.send_element = SyntheticElement(self, "send", "Send")
+        self.new_chat_element = SyntheticElement(self, "new_chat", "New chat")
+        self.assistant_element = SyntheticElement(self, "assistant", "Durable memory answer from provider.")
+
+    def locator(self, selector: str):
+        if selector in self.profile.new_chat_selectors:
+            return SyntheticLocator([self.new_chat_element])
+        if selector in self.profile.input_selectors:
+            return SyntheticLocator([self.input_element])
+        if selector in self.profile.send_selectors:
+            return SyntheticLocator([self.send_element])
+        if selector in self.profile.assistant_selectors:
+            return SyntheticLocator([self.assistant_element])
+        if selector in {"main", "[role='main']", "body"}:
+            return SyntheticLocator([SyntheticElement(self, "conversation", self.conversation_text)])
+        return SyntheticLocator([])
+
+    def wait_for_timeout(self, milliseconds: int):
+        return None
+
+
+class SelectorTrackingPage:
+    def __init__(self, visible_selector: str):
+        self.visible_selector = visible_selector
+        self.input_element = SyntheticElement(self, "input")
+        self.seen_selectors = []
+
+    def locator(self, selector: str):
+        self.seen_selectors.append(selector)
+        if selector == self.visible_selector:
+            return SyntheticLocator([self.input_element])
+        return SyntheticLocator([])
+
+
 def test_deepseek_provider_uses_chat_domain():
     assert PROVIDER_URLS["deepseek"] == "https://chat.deepseek.com/"
+
+
+def test_domestic_provider_profiles_pass_synthetic_cdp_source_and_target_contracts():
+    for provider_id in DOMESTIC_WEB_MODEL_IDS:
+        page = SyntheticProviderPage(provider_id)
+
+        _ensure_new_chat(page, provider_id)
+        input_box = _cdp_wait_for_input_box(page, provider_id, timeout_seconds=0.2, heartbeat_seconds=99)
+        _fill_and_submit(page, input_box, "memory handoff prompt", provider_id)
+        answers = _assistant_texts(page, provider_id)
+
+        assert page.new_chat_clicked is True
+        assert page.submitted_prompts == ["memory handoff prompt"]
+        assert answers == ["Durable memory answer from provider."]
+
+
+def test_web_connector_uses_provider_profile_input_selectors_for_domestic_models():
+    for provider_id in ("kimi", "doubao"):
+        expected_selector = get_provider_profile(provider_id).input_selectors[0]
+        page = SelectorTrackingPage(expected_selector)
+
+        result = _find_input_box(page, provider_id)
+
+        assert result is page.input_element
+        assert page.seen_selectors[0] == expected_selector
+
+
+def test_web_connector_question_collection_uses_provider_profile_input_selectors(tmp_path):
+    connector = WebAutomationConnector(tmp_path)
+    page = SyntheticProviderPage("kimi")
+
+    answer = connector._ask_question(page, "What memory is saved?", provider_id="kimi")
+
+    assert page.submitted_prompts == ["What memory is saved?"]
+    assert "Submitted prompt" in answer
 
 
 def test_wait_for_input_box_retries_until_input_is_available():
@@ -121,8 +294,11 @@ def test_collect_question_pack_starts_new_chat_before_asking(tmp_path, monkeypat
         opened["provider_id"] = provider_id
         return fake_page
 
-    def fake_ask_question(self, page, question_text):
+    asked_provider_ids = []
+
+    def fake_ask_question(self, page, question_text, provider_id="other"):
         asked_pages.append(page)
+        asked_provider_ids.append(provider_id)
         return (
             f"Detailed answer to {question_text} with enough context, constraints, and specific facts "
             "to count as a complete memory response."
@@ -139,6 +315,7 @@ def test_collect_question_pack_starts_new_chat_before_asking(tmp_path, monkeypat
 
     assert opened == {"context": fake_context, "provider_id": "deepseek"}
     assert asked_pages == [fake_page]
+    assert asked_provider_ids == ["deepseek"]
     assert responses[0].answer_text.startswith("Detailed answer to question")
 
 

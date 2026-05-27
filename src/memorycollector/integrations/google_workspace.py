@@ -159,15 +159,15 @@ class GmailGoogleWorkspaceConnector:
         return APP_MEMORY_PROFILES[self.connector_id].durable_memory_fields
 
     def collect(self, *, query: str | None = None) -> list[IntegrationRecord]:
+        mcp_records = _collect_mcp_fallback(self.connector_id, self.mcp_client, query=query)
+        if mcp_records is not None:
+            return mcp_records
         client = self.api_client or google_api_client_from_environment(self.connector_id)
         if getattr(client, "configured", False):
             try:
                 return self._collect_api(client, query=query)
             except Exception as exc:
                 return [self._error_record(query=query, error=str(exc))]
-        mcp_records = _collect_mcp_fallback(self.connector_id, self.mcp_client, query=query)
-        if mcp_records is not None:
-            return mcp_records
         return [self._setup_record(query=query, detail=getattr(client, "setup_detail", "Google OAuth is not configured."))]
 
     def _collect_api(self, client: GoogleApiClient, *, query: str | None) -> list[IntegrationRecord]:
@@ -232,15 +232,15 @@ class GoogleCalendarWorkspaceConnector:
         return APP_MEMORY_PROFILES[self.connector_id].durable_memory_fields
 
     def collect(self, *, query: str | None = None) -> list[IntegrationRecord]:
+        mcp_records = _collect_mcp_fallback(self.connector_id, self.mcp_client, query=query)
+        if mcp_records is not None:
+            return mcp_records
         client = self.api_client or google_api_client_from_environment(self.connector_id)
         if getattr(client, "configured", False):
             try:
                 return self._collect_api(client, query=query)
             except Exception as exc:
                 return [self._error_record(query=query, error=str(exc))]
-        mcp_records = _collect_mcp_fallback(self.connector_id, self.mcp_client, query=query)
-        if mcp_records is not None:
-            return mcp_records
         return [self._setup_record(query=query, detail=getattr(client, "setup_detail", "Google OAuth is not configured."))]
 
     def _collect_api(self, client: GoogleApiClient, *, query: str | None) -> list[IntegrationRecord]:

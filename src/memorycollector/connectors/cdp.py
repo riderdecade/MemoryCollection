@@ -145,7 +145,7 @@ class CdpAutomationConnector:
             timeout_seconds=180.0,
             before_assistant_texts=before_assistant_texts,
             submitted_prompt=prompt,
-            allow_conversation_diff=False,
+            allow_conversation_diff=True,
             progress_callback=emit_wait_progress,
         )
         return {
@@ -221,7 +221,7 @@ class CdpAutomationConnector:
                 before,
                 before_assistant_texts=before_assistant_texts,
                 submitted_prompt=prompt_text,
-                allow_conversation_diff=False,
+                allow_conversation_diff=get_provider_profile(provider_id).source_allow_conversation_diff,
                 timeout_seconds=240.0 if round_index == 1 else 300.0,
                 progress_callback=emit_wait_progress,
             )
@@ -579,6 +579,7 @@ def _wait_for_latest_answer(
         candidate_changed = False
         latest = _prepare_answer_candidate(
             _latest_new_assistant_text(page, provider_id, known_assistant_texts),
+            provider_id=provider_id,
             submitted_prompt=submitted_prompt,
         )
         if _should_replace_candidate(latest, best):
@@ -598,7 +599,9 @@ def _wait_for_latest_answer(
             after_text = _conversation_text(page)
             diff = _prepare_answer_candidate(
                 after_text.replace(before_text, "").strip(),
+                provider_id=provider_id,
                 submitted_prompt=submitted_prompt,
+                from_conversation_diff=True,
             )
             if _should_replace_candidate(diff, best) and _answer_key(diff) not in known_assistant_texts:
                 best = diff
@@ -680,11 +683,57 @@ def _latest_new_assistant_text(page, provider_id: ProviderId, known_assistant_te
     return ""
 
 
-def _prepare_answer_candidate(text: str, *, submitted_prompt: str = "") -> str:
+def _prepare_answer_candidate(
+    text: str,
+    *,
+    provider_id: ProviderId = "other",
+    submitted_prompt: str = "",
+    from_conversation_diff: bool = False,
+) -> str:
     cleaned = _clean_answer(text)
+    if from_conversation_diff:
+        cleaned = _sanitize_conversation_diff(provider_id, cleaned, submitted_prompt=submitted_prompt)
     if submitted_prompt:
         cleaned = _remove_prompt_echo(cleaned, submitted_prompt)
     return cleaned.strip()
+
+
+def _sanitize_conversation_diff(provider_id: ProviderId, candidate_text: str, *, submitted_prompt: str = "") -> str:
+    candidate = (candidate_text or "").strip()
+    if not candidate:
+        return candidate
+
+    profile = get_provider_profile(provider_id)
+    lines = [line.strip() for line in candidate.splitlines()]
+
+    if profile.conversation_diff_trim_after_last_prompt and submitted_prompt:
+        prompt = " ".join((submitted_prompt or "").split()).strip()
+        if prompt:
+            last_prompt_index = -1
+            for index, line in enumerate(lines):
+                normalized_line = " ".join(line.split()).strip()
+                if normalized_line == prompt or prompt in normalized_line:
+                    last_prompt_index = index
+            if last_prompt_index >= 0 and last_prompt_index + 1 < len(lines):
+                lines = lines[last_prompt_index + 1 :]
+
+    filtered_lines: list[str] = []
+    for line in lines:
+        if not line:
+            if filtered_lines and filtered_lines[-1] != "":
+                filtered_lines.append("")
+            continue
+        if line in profile.conversation_diff_drop_lines:
+            continue
+        if any(line.startswith(prefix) for prefix in profile.conversation_diff_drop_prefixes):
+            continue
+        if filtered_lines and line in profile.conversation_diff_stop_markers:
+            break
+        filtered_lines.append(line)
+
+    while filtered_lines and filtered_lines[-1] == "":
+        filtered_lines.pop()
+    return "\n".join(filtered_lines).strip()
 
 
 def _remove_prompt_echo(candidate_text: str, prompt_text: str) -> str:

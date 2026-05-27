@@ -20,16 +20,16 @@ if (-not (Test-Path $VenvPython)) {
     Write-Host "Creating local virtual environment..."
     $py = Get-Command py -ErrorAction SilentlyContinue
     if ($py) {
-        py -3 -m venv (Join-Path $Root ".venv")
+        py -3 -m venv (Join-Path $Root ".venv") | Out-Host
     }
     else {
-        python -m venv (Join-Path $Root ".venv")
+        python -m venv (Join-Path $Root ".venv") | Out-Host
     }
 }
 
 Write-Host "Installing MemoryCollector dependencies..."
-& $VenvPython -m pip install --upgrade pip
-& $VenvPython -m pip install -e ".[dev]"
-& $VenvPython -m playwright install chromium
+& $VenvPython -m pip install --upgrade pip | Out-Host
+& $VenvPython -m pip install -e ".[dev]" | Out-Host
+& $VenvPython -m playwright install chromium | Out-Host
 
 Write-Output $VenvPython

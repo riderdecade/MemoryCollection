@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from memorycollector.agent_surface.products import list_agent_product_profiles
+
 
 def build_capability_payload() -> dict[str, object]:
     return {
         "name": "MemoryCollector",
         "mounting": "agent-mounted CLI/API toolkit",
         "primary_entrypoint": "python -m memorycollector.cli",
+        "agent_products": [product.as_dict() for product in list_agent_product_profiles()],
         "capabilities": [
             {
                 "id": "web_llm_migration",
@@ -71,6 +74,7 @@ def render_capabilities_text(payload: dict[str, object] | None = None) -> str:
     lines = [
         f"{data['name']} capabilities",
         "MemoryCollector is an agent-mounted CLI/API toolkit. Start with: python -m memorycollector.cli capabilities --json",
+        "Agent products: " + ", ".join(product["id"] for product in data.get("agent_products", [])),
         "",
     ]
     for capability in data["capabilities"]:  # type: ignore[index]

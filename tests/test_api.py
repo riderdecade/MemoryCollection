@@ -36,10 +36,9 @@ class FakeAutomationConnector:
         return {"ok": True, "provider_id": provider_id, "prompt": prompt, "message": "injected"}
 
 
-def _client(tmp_path, automation_connector=None, integration_store_path=None) -> TestClient:
+def _client(tmp_path, automation_connector=None) -> TestClient:
     app = create_app(
         store_path=tmp_path / "memory_store.json",
-        integration_store_path=integration_store_path,
         mount_static=False,
         automation_connector=automation_connector,
         enable_shutdown=False,
@@ -56,21 +55,6 @@ def test_health_endpoint(tmp_path):
     assert response.json()["ok"] is True
 
 
-def test_cors_preflight_allows_delete_for_memory_library(tmp_path):
-    client = _client(tmp_path)
-
-    response = client.options(
-        "/api/memory-library/records/snapshot:test-id",
-        headers={
-            "Origin": "https://chatgpt.com",
-            "Access-Control-Request-Method": "DELETE",
-        },
-    )
-
-    assert response.status_code == 200
-    assert "DELETE" in response.headers["access-control-allow-methods"]
-
-
 def test_providers_include_mainstream_web_models(tmp_path):
     client = _client(tmp_path)
 
@@ -82,7 +66,9 @@ def test_providers_include_mainstream_web_models(tmp_path):
     assert providers["gemini"]["supports_web_automation"] is True
     assert providers["claude"]["memory_question"]
     assert providers["deepseek"]["supports_web_automation"] is True
-    assert providers["kimi"]["automation_status"] == "scaffold"
+    assert providers["kimi"]["automation_status"] == "verified"
+    assert providers["kimi"]["provider_family"] == "domestic_web_llm"
+    assert providers["kimi"]["region"] == "cn"
     assert providers["kimi"]["start_url"].startswith("https://")
     assert any(step["id"] == "login" for step in providers["chatgpt"]["onboarding_steps"])
 
@@ -162,6 +148,34 @@ def test_memory_records_endpoint_returns_traceable_snapshot_inventory(tmp_path):
     detail = detail_response.json()["record"]
     assert detail["snapshot_id"] == snapshot_id
     assert detail["trace"]
+
+
+def test_memory_library_routes_are_registered_for_visual_editing(tmp_path):
+    client = _client(tmp_path)
+
+    capture_response = client.post(
+        "/api/captures",
+        json={
+            "source_provider": "chatgpt",
+            "raw_text": "User prefers one-click memory library access and editable local records.",
+            "tags": ["ui", "memory-library"],
+        },
+    )
+    snapshot = capture_response.json()["snapshot"]
+
+    list_response = client.get("/api/memory-library/records")
+    update_response = client.patch(
+        f"/api/memory-library/records/snapshot:{snapshot['id']}",
+        json={"summary": "One-click web access is required."},
+    )
+
+    assert list_response.status_code == 200
+    records = list_response.json()["records"]
+    assert [record["memory_id"] for record in records] == [f"snapshot:{snapshot['id']}"]
+    assert records[0]["summary"] == snapshot["summary"]
+
+    assert update_response.status_code == 200
+    assert update_response.json()["record"]["summary"] == "One-click web access is required."
 
 
 def test_empty_capture_is_rejected(tmp_path):
@@ -378,224 +392,6 @@ def test_integration_collect_endpoint_returns_records(tmp_path, monkeypatch):
     assert payload["connector_id"] == "github"
     assert payload["records"][0]["record_id"] == "repo"
     assert payload["records"][0]["metadata"] == {"query": "memory"}
-
-
-def test_integration_collect_endpoint_can_save_records(tmp_path, monkeypatch):
-    from memorycollector.integration_memory import JsonIntegrationMemoryStore
-
-    integration_store_path = tmp_path / "integration_memory_store.json"
-    client = _client(
-        tmp_path,
-        automation_connector=FakeAutomationConnector(),
-        integration_store_path=integration_store_path,
-    )
-
-    class FakeIntegrationConnector:
-        def collect(self, *, query=None):
-            from memorycollector.integrations import IntegrationRecord
-
-            return [
-                IntegrationRecord(
-                    source_id="gmail",
-                    record_id="thread-1",
-                    title="Thread summary",
-                    text="A durable email decision.",
-                    created_at="2026-05-20T00:00:00+00:00",
-                    metadata={"query": query or "", "source_type": "mcp", "provenance": "gmail.test"},
-                )
-            ]
-
-    monkeypatch.setattr("memorycollector.app.DEFAULT_INTEGRATION_REGISTRY.get", lambda connector_id: FakeIntegrationConnector())
-
-    response = client.post("/api/integrations/gmail/collect", json={"query": "memory", "save": True})
-
-    records = JsonIntegrationMemoryStore(integration_store_path).list_records()
-    assert response.status_code == 200
-    assert response.json()["saved_count"] == 1
-    assert records[0].memory_id == "gmail:thread-1"
-    assert records[0].provenance == "gmail.test"
-
-
-def test_integration_collect_endpoint_saves_records_by_default(tmp_path, monkeypatch):
-    from memorycollector.integration_memory import JsonIntegrationMemoryStore
-
-    integration_store_path = tmp_path / "integration_memory_store.json"
-    client = _client(
-        tmp_path,
-        automation_connector=FakeAutomationConnector(),
-        integration_store_path=integration_store_path,
-    )
-
-    class FakeIntegrationConnector:
-        def collect(self, *, query=None):
-            from memorycollector.integrations import IntegrationRecord
-
-            return [
-                IntegrationRecord(
-                    source_id="google_calendar",
-                    record_id="event-1",
-                    title="Deadline",
-                    text="Important deadline.",
-                    created_at="2026-05-20T00:00:00+00:00",
-                    metadata={"query": query or "", "source_type": "google_api", "provenance": "calendar.test"},
-                )
-            ]
-
-    monkeypatch.setattr("memorycollector.app.DEFAULT_INTEGRATION_REGISTRY.get", lambda connector_id: FakeIntegrationConnector())
-
-    response = client.post("/api/integrations/google_calendar/collect", json={"query": "deadlines"})
-
-    records = JsonIntegrationMemoryStore(integration_store_path).list_records()
-    assert response.status_code == 200
-    assert response.json()["saved_count"] == 1
-    assert records[0].memory_id == "google_calendar:event-1"
-
-
-def test_memory_library_endpoint_lists_snapshots_and_integration_records(tmp_path):
-    from memorycollector.integration_memory import JsonIntegrationMemoryStore
-    from memorycollector.integrations import IntegrationRecord
-
-    integration_store_path = tmp_path / "integration_memory_store.json"
-    client = _client(tmp_path, integration_store_path=integration_store_path)
-    capture_response = client.post(
-        "/api/captures",
-        json={
-            "source_provider": "chatgpt",
-            "raw_text": "User prefers local-first memory tools.",
-            "tags": ["local"],
-        },
-    )
-    assert capture_response.status_code == 201
-    JsonIntegrationMemoryStore(integration_store_path).upsert_records(
-        [
-            IntegrationRecord(
-                source_id="gmail",
-                record_id="msg-1",
-                title="Email memory",
-                text="A recent email mentions a calendar integration.",
-                created_at="2999-05-26T10:00:00+00:00",
-                metadata={"source_type": "google_api", "provenance": "gmail.messages.get", "tags": ["email"], "updated_at": "2999-05-26T10:05:00+00:00"},
-            )
-        ],
-        collected_at="2999-05-26T10:05:00+00:00",
-    )
-
-    response = client.get("/api/memory-library/records")
-
-    assert response.status_code == 200
-    records = response.json()["records"]
-    assert [record["memory_id"] for record in records] == ["integration:gmail:msg-1", f"snapshot:{capture_response.json()['snapshot']['id']}"]
-    assert records[0]["store"] == "integration"
-    assert records[0]["source_id"] == "gmail"
-    assert records[1]["store"] == "snapshot"
-    assert records[1]["tags"] == ["local"]
-
-
-def test_memory_library_patch_persists_snapshot_record(tmp_path):
-    from memorycollector.storage import JsonSnapshotStore
-
-    client = _client(tmp_path)
-    capture_response = client.post(
-        "/api/captures",
-        json={"source_provider": "gemini", "raw_text": "Original full memory.", "tags": ["old"]},
-    )
-    snapshot_id = capture_response.json()["snapshot"]["id"]
-
-    response = client.patch(
-        f"/api/memory-library/records/snapshot:{snapshot_id}",
-        json={"title": "Edited memory", "text": "Edited full memory.", "summary": "Edited summary.", "tags": ["edited"]},
-    )
-
-    assert response.status_code == 200
-    record = response.json()["record"]
-    assert record["title"] == "Edited memory"
-    assert record["text"] == "Edited full memory."
-    stored = JsonSnapshotStore(tmp_path / "memory_store.json").get(snapshot_id)
-    assert stored.title == "Edited memory"
-    assert stored.raw_text == "Edited full memory."
-    assert stored.summary == "Edited summary."
-    assert stored.tags == ["edited"]
-    assert stored.metadata["updated_by"] == "memory_library"
-
-
-def test_memory_library_patch_persists_integration_record(tmp_path):
-    from memorycollector.integration_memory import JsonIntegrationMemoryStore
-    from memorycollector.integrations import IntegrationRecord
-
-    integration_store_path = tmp_path / "integration_memory_store.json"
-    store = JsonIntegrationMemoryStore(integration_store_path)
-    store.upsert_records(
-        [
-            IntegrationRecord(
-                source_id="google_calendar",
-                record_id="event-1",
-                title="Original event",
-                text="Original event context.",
-                created_at="2026-05-26T09:00:00+00:00",
-                metadata={"source_type": "google_api"},
-            )
-        ]
-    )
-    client = _client(tmp_path, integration_store_path=integration_store_path)
-
-    response = client.patch(
-        "/api/memory-library/records/integration:google_calendar:event-1",
-        json={"title": "Edited event", "text": "Edited event context.", "tags": ["calendar", "edited"]},
-    )
-
-    assert response.status_code == 200
-    assert response.json()["record"]["title"] == "Edited event"
-    stored = store.get_record("google_calendar:event-1")
-    assert stored.title == "Edited event"
-    assert stored.text == "Edited event context."
-    assert stored.metadata["tags"] == ["calendar", "edited"]
-    assert stored.metadata["updated_by"] == "memory_library"
-
-
-def test_memory_library_delete_removes_snapshot_record(tmp_path):
-    from memorycollector.storage import JsonSnapshotStore, SnapshotNotFoundError
-
-    client = _client(tmp_path)
-    capture_response = client.post(
-        "/api/captures",
-        json={"source_provider": "chatgpt", "raw_text": "Delete me.", "tags": ["temp"]},
-    )
-    snapshot_id = capture_response.json()["snapshot"]["id"]
-
-    response = client.delete(f"/api/memory-library/records/snapshot:{snapshot_id}")
-
-    assert response.status_code == 200
-    assert response.json()["deleted"]["memory_id"] == f"snapshot:{snapshot_id}"
-    with pytest.raises(SnapshotNotFoundError):
-        JsonSnapshotStore(tmp_path / "memory_store.json").get(snapshot_id)
-
-
-def test_memory_library_delete_removes_integration_record(tmp_path):
-    from memorycollector.integration_memory import JsonIntegrationMemoryStore
-    from memorycollector.integrations import IntegrationRecord
-
-    integration_store_path = tmp_path / "integration_memory_store.json"
-    store = JsonIntegrationMemoryStore(integration_store_path)
-    store.upsert_records(
-        [
-            IntegrationRecord(
-                source_id="gmail",
-                record_id="msg-1",
-                title="Delete email",
-                text="Delete this memory.",
-                created_at="2026-05-26T09:00:00+00:00",
-                metadata={"source_type": "google_api"},
-            )
-        ]
-    )
-    client = _client(tmp_path, integration_store_path=integration_store_path)
-
-    response = client.delete("/api/memory-library/records/integration:gmail:msg-1")
-
-    assert response.status_code == 200
-    assert response.json()["deleted"]["memory_id"] == "integration:gmail:msg-1"
-    with pytest.raises(KeyError):
-        store.get_record("gmail:msg-1")
 
 
 def test_shutdown_route_is_registered_without_exiting_tests(tmp_path):

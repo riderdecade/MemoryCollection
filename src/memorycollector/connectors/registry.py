@@ -18,6 +18,8 @@ def _provider_info(provider_id: ProviderId) -> ProviderInfo:
         supports_web_automation=profile.supports_web_automation,
         default_question_pack_id="full_memory",
         automation_status=profile.automation_status,
+        provider_family=profile.provider_family,
+        region=profile.region,
         capabilities=list(profile.capabilities),
         start_url=profile.start_url,
         onboarding_steps=[step.as_dict() for step in profile.onboarding_steps],

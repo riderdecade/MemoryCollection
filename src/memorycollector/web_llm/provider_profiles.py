@@ -71,11 +71,18 @@ class ProviderAutomationProfile:
     name: str
     start_url: str
     automation_status: AutomationStatus
+    provider_family: str = "global_web_llm"
+    region: str = "global"
     capabilities: tuple[str, ...] = ("source_collect", "target_inject")
     new_chat_selectors: tuple[str, ...] = ()
     input_selectors: tuple[str, ...] = DEFAULT_INPUT_SELECTORS
     send_selectors: tuple[str, ...] = DEFAULT_SEND_SELECTORS
     assistant_selectors: tuple[str, ...] = DEFAULT_ASSISTANT_SELECTORS
+    source_allow_conversation_diff: bool = False
+    conversation_diff_trim_after_last_prompt: bool = False
+    conversation_diff_drop_prefixes: tuple[str, ...] = ()
+    conversation_diff_drop_lines: tuple[str, ...] = ()
+    conversation_diff_stop_markers: tuple[str, ...] = ()
     onboarding_steps: tuple[ProviderOnboardingStep, ...] = ()
     settings_import: SettingsImportProfile | None = None
     notes: str = ""
@@ -90,6 +97,8 @@ class ProviderAutomationProfile:
             "name": self.name,
             "start_url": self.start_url,
             "automation_status": self.automation_status,
+            "provider_family": self.provider_family,
+            "region": self.region,
             "capabilities": list(self.capabilities),
             "supports_web_automation": self.supports_web_automation,
             "onboarding_steps": [step.as_dict() for step in self.onboarding_steps],
@@ -124,9 +133,18 @@ def _profile(
     start_url: str,
     *,
     automation_status: AutomationStatus = "scaffold",
+    provider_family: str = "global_web_llm",
+    region: str = "global",
     capabilities: tuple[str, ...] = ("source_collect", "target_inject"),
     new_chat_selectors: tuple[str, ...] = (),
+    input_selectors: tuple[str, ...] = DEFAULT_INPUT_SELECTORS,
+    send_selectors: tuple[str, ...] = DEFAULT_SEND_SELECTORS,
     assistant_selectors: tuple[str, ...] = DEFAULT_ASSISTANT_SELECTORS,
+    source_allow_conversation_diff: bool = False,
+    conversation_diff_trim_after_last_prompt: bool = False,
+    conversation_diff_drop_prefixes: tuple[str, ...] = (),
+    conversation_diff_drop_lines: tuple[str, ...] = (),
+    conversation_diff_stop_markers: tuple[str, ...] = (),
     settings_import: SettingsImportProfile | None = None,
     notes: str = "",
 ) -> ProviderAutomationProfile:
@@ -137,9 +155,18 @@ def _profile(
         name=name,
         start_url=start_url,
         automation_status=automation_status,
+        provider_family=provider_family,
+        region=region,
         capabilities=capabilities,
         new_chat_selectors=new_chat_selectors,
+        input_selectors=input_selectors,
+        send_selectors=send_selectors,
         assistant_selectors=assistant_selectors,
+        source_allow_conversation_diff=source_allow_conversation_diff,
+        conversation_diff_trim_after_last_prompt=conversation_diff_trim_after_last_prompt,
+        conversation_diff_drop_prefixes=conversation_diff_drop_prefixes,
+        conversation_diff_drop_lines=conversation_diff_drop_lines,
+        conversation_diff_stop_markers=conversation_diff_stop_markers,
         onboarding_steps=_common_onboarding(name),
         settings_import=settings_import,
         notes=notes,
@@ -164,6 +191,92 @@ GEMINI_SETTINGS_IMPORT = SettingsImportProfile(
     ),
     checked_entries=("Gemini Import memory", "Paste your info here", "Add memory"),
 )
+
+
+DOMESTIC_NEW_CHAT_SELECTORS = (
+    "button[aria-label*='新']",
+    "button[aria-label*='New']",
+    "button:has-text('新对话')",
+    "button:has-text('新建对话')",
+    "button:has-text('新建会话')",
+    "button:has-text('开启新对话')",
+    "button:has-text('New chat')",
+    "button:has-text('New Chat')",
+    "a:has-text('新对话')",
+    "a:has-text('New chat')",
+)
+
+
+DOMESTIC_INPUT_SELECTORS = (
+    "textarea[placeholder*='问']",
+    "textarea[placeholder*='输入']",
+    "textarea[placeholder*='发消息']",
+    "textarea[placeholder*='message']",
+    "div[contenteditable='true']",
+    "[contenteditable='true']",
+    "div.ProseMirror",
+    "[role='textbox']",
+    "textarea",
+)
+
+
+DOMESTIC_SEND_SELECTORS = (
+    "button[aria-label*='发送']",
+    "button[aria-label*='Send']",
+    "button:has-text('发送')",
+    "button:has-text('Send')",
+    "button[data-testid='send-button']",
+    "button[type='submit']",
+)
+
+
+DOMESTIC_ASSISTANT_SELECTORS = (
+    ".ds-markdown",
+    ".markdown-body",
+    "div[class*='markdown']",
+    "div[class*='Markdown']",
+    "div[class*='answer']",
+    "div[class*='assistant']",
+    "div[class*='message-content']",
+    "[data-testid='chat-message']",
+    "[data-testid='message-content']",
+    "article",
+)
+
+
+def _domestic_profile(
+    provider_id: str,
+    name: str,
+    start_url: str,
+    *,
+    automation_status: AutomationStatus = "experimental",
+    new_chat_selectors: tuple[str, ...] = DOMESTIC_NEW_CHAT_SELECTORS,
+    assistant_selectors: tuple[str, ...] = DOMESTIC_ASSISTANT_SELECTORS,
+    source_allow_conversation_diff: bool = False,
+    conversation_diff_trim_after_last_prompt: bool = False,
+    conversation_diff_drop_prefixes: tuple[str, ...] = (),
+    conversation_diff_drop_lines: tuple[str, ...] = (),
+    conversation_diff_stop_markers: tuple[str, ...] = (),
+    notes: str,
+) -> ProviderAutomationProfile:
+    return _profile(
+        provider_id,
+        name,
+        start_url,
+        automation_status=automation_status,
+        provider_family="domestic_web_llm",
+        region="cn",
+        new_chat_selectors=new_chat_selectors,
+        input_selectors=DOMESTIC_INPUT_SELECTORS,
+        send_selectors=DOMESTIC_SEND_SELECTORS,
+        assistant_selectors=assistant_selectors,
+        source_allow_conversation_diff=source_allow_conversation_diff,
+        conversation_diff_trim_after_last_prompt=conversation_diff_trim_after_last_prompt,
+        conversation_diff_drop_prefixes=conversation_diff_drop_prefixes,
+        conversation_diff_drop_lines=conversation_diff_drop_lines,
+        conversation_diff_stop_markers=conversation_diff_stop_markers,
+        notes=notes,
+    )
 
 
 PROVIDER_PROFILES: dict[str, ProviderAutomationProfile] = {
@@ -199,7 +312,7 @@ PROVIDER_PROFILES: dict[str, ProviderAutomationProfile] = {
         settings_import=GEMINI_SETTINGS_IMPORT,
         notes="Verified for chat-based extraction/injection; settings import is CDP-first and nonfatal.",
     ),
-    "deepseek": _profile(
+    "deepseek": _domestic_profile(
         "deepseek",
         "DeepSeek",
         "https://chat.deepseek.com/",
@@ -225,12 +338,68 @@ PROVIDER_PROFILES: dict[str, ProviderAutomationProfile] = {
     "grok": _profile("grok", "Grok", "https://grok.com/", notes="Scaffold profile; validate DOM selectors before production use."),
     "mistral": _profile("mistral", "Mistral", "https://chat.mistral.ai/chat", notes="Scaffold profile; validate DOM selectors before production use."),
     "copilot": _profile("copilot", "Microsoft Copilot", "https://copilot.microsoft.com/", notes="Scaffold profile; validate DOM selectors before production use."),
-    "kimi": _profile("kimi", "Kimi", "https://www.kimi.com/", notes="Scaffold profile; validate DOM selectors before production use."),
-    "qwen": _profile("qwen", "Qwen", "https://chat.qwen.ai/", notes="Scaffold profile; validate DOM selectors before production use."),
-    "doubao": _profile("doubao", "Doubao", "https://www.doubao.com/chat/", notes="Scaffold profile; validate DOM selectors before production use."),
+    "kimi": _domestic_profile(
+        "kimi",
+        "Kimi",
+        "https://www.kimi.com/chat/",
+        automation_status="verified",
+        new_chat_selectors=(
+            "a[href='/chat/']",
+            "a[href='/']",
+            "button:has-text('新建会话')",
+            "button:has-text('新对话')",
+            "button:has-text('New chat')",
+            *DOMESTIC_NEW_CHAT_SELECTORS,
+        ),
+        notes="Verified in real CDP-first migrations as both source and target on 2026-05-27.",
+    ),
+    "qwen": _domestic_profile(
+        "qwen",
+        "Qwen",
+        "https://chat.qwen.ai/",
+        new_chat_selectors=(
+            "a[href='/']",
+            "button:has-text('New Chat')",
+            "button:has-text('New chat')",
+            "button:has-text('新对话')",
+            *DOMESTIC_NEW_CHAT_SELECTORS,
+        ),
+        notes="Experimental domestic web profile. Covered by selector contract tests; run a real CDP migration before marking verified.",
+    ),
+    "doubao": _domestic_profile(
+        "doubao",
+        "Doubao",
+        "https://www.doubao.com/chat/",
+        automation_status="verified",
+        new_chat_selectors=(
+            "a[href='/chat/']",
+            "button:has-text('新对话')",
+            "button:has-text('开启新对话')",
+            "button:has-text('New chat')",
+            *DOMESTIC_NEW_CHAT_SELECTORS,
+        ),
+        source_allow_conversation_diff=True,
+        conversation_diff_trim_after_last_prompt=True,
+        conversation_diff_drop_prefixes=("回复",),
+        conversation_diff_drop_lines=("内容由豆包 AI 生成，请仔细甄别", "下载电脑版"),
+        conversation_diff_stop_markers=("快速", "超能模式", "Beta", "PPT 生成", "AI 表格", "图像生成", "更多"),
+        notes="Verified in real CDP-first migrations as both source and target on 2026-05-27; source collection uses profile-driven conversation-diff cleanup.",
+    ),
     "perplexity": _profile("perplexity", "Perplexity", "https://www.perplexity.ai/", notes="Scaffold profile; validate DOM selectors before production use."),
     "poe": _profile("poe", "Poe", "https://poe.com/", notes="Scaffold profile; validate DOM selectors before production use."),
-    "yuanbao": _profile("yuanbao", "Yuanbao", "https://yuanbao.tencent.com/chat", notes="Scaffold profile; validate DOM selectors before production use."),
+    "yuanbao": _domestic_profile(
+        "yuanbao",
+        "Yuanbao",
+        "https://yuanbao.tencent.com/chat",
+        new_chat_selectors=(
+            "a[href='/chat']",
+            "button:has-text('新建对话')",
+            "button:has-text('新对话')",
+            "button:has-text('New chat')",
+            *DOMESTIC_NEW_CHAT_SELECTORS,
+        ),
+        notes="Experimental domestic web profile. Covered by selector contract tests; run a real CDP migration before marking verified.",
+    ),
     "other": ProviderAutomationProfile(
         id="other",
         name="Other Web LLM",

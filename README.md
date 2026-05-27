@@ -1,12 +1,12 @@
 # MemoryCollector
 
-MemoryCollector is a local-first, agent-assisted toolkit for moving durable memory between web LLM products. Its agent-mounted CLI is the migration surface for Codex, Claude Code, Cursor, GitHub Copilot, and similar agents: it attaches to a visible, trusted Chrome session, asks a source model for a fresh memory snapshot, stores traceable local artifacts, builds target-specific transfer prompts, and injects those prompts into new target chats. The local webpage is a memory-management-only UI for reviewing and editing saved local records.
+MemoryCollector is a local-first, agent-assisted toolkit for moving durable memory between web LLM products. It attaches to a visible, trusted Chrome session, asks a source model for a fresh memory snapshot, stores traceable local artifacts, builds target-specific transfer prompts, and injects those prompts into new target chats.
 
 It is not a chat exporter. The goal is continuity migration: helping a user carry preferences, project context, working style, and durable self-knowledge from one AI product to another without handing passwords, cookies, tokens, or private memory to a hosted service.
 
 Chinese documentation: [README.zh-CN.md](README.zh-CN.md)
 
-Agent discovery: run `python -m memorycollector.cli capabilities` or `python -m memorycollector.cli capabilities --json`. The readable capability map is [docs/agent-capabilities.md](docs/agent-capabilities.md).
+Agent discovery: run `python -m memorycollector.cli capabilities` or `python -m memorycollector.cli capabilities --json`. The readable capability map is [docs/agent-capabilities.md](docs/agent-capabilities.md). The stable automation surface is the agent-mounted CLI; the Static web UI is a memory-management-only UI backed by the Memory Library API.
 
 ## What It Does
 
@@ -14,11 +14,9 @@ Agent discovery: run `python -m memorycollector.cli capabilities` or `python -m 
 - Uses Chrome DevTools Protocol (CDP) as the default browser path so the user can stay logged in through a normal, visible Chrome window.
 - Separates provider behavior into provider profiles instead of hard-coding workflow branches throughout the app.
 - Builds a Pure Memory Package that filters UI noise, extraction metadata, duplicate lines, and non-memory self-check text before migration.
-- Reports job progress through CLI/API stages, completed steps, approximate percentage, and JSONL pipeline logs.
-- Guides onboarding through CLI/API checklists for setup, CDP status, provider login readiness, migration, and verification.
-- Serves a Static web UI for Memory Library browsing, filtering, sorting, editing, and local save-back only.
+- Shows job progress with current stage, completed steps, and approximate percentage in the local UI.
+- Guides onboarding with a checklist for setup, CDP status, provider login readiness, migration, and verification.
 - Produces auditable run evidence: snapshot ids, raw-answer archives, prompt files, prompt metadata, and JSONL pipeline logs.
-- Collects optional external app/MCP memory records through a separate integration boundary, without mixing that logic into web LLM migration.
 
 ## Provider Support
 
@@ -29,8 +27,10 @@ MemoryCollector is designed to grow across web LLMs, but support levels are expl
 | ChatGPT | Verified | CDP extraction and target injection path verified. |
 | Gemini | Verified | CDP extraction and target injection verified; settings import is attempted when available. |
 | DeepSeek | Verified | CDP extraction and target injection path verified. |
+| Kimi, Doubao | Verified | Real CDP-first matrix runs on 2026-05-27 verified both source extraction and target injection paths. |
+| Qwen, Yuanbao | Experimental | Domestic web model profiles have source/target selector contracts and synthetic CDP tests; run real CDP matrix tests before marking verified. |
 | Claude | Experimental | Profile exists; selectors should be validated before production claims. |
-| Grok, Mistral, Copilot, Kimi, Qwen, Doubao, Perplexity, Poe, Yuanbao | Scaffold | Profiles make onboarding and extension visible; selectors need validation. |
+| Grok, Mistral, Copilot, Perplexity, Poe | Scaffold | Profiles make onboarding and extension visible; selectors need validation. |
 | Other Web LLM | Manual | Manual capture and prompt transfer fallback. |
 
 Provider definitions live in `src/memorycollector/provider_profiles.py`. New providers should be added there first, then covered with focused tests.
@@ -41,31 +41,21 @@ Provider definitions live in `src/memorycollector/provider_profiles.py`. New pro
 
 Requirements:
 
-- macOS, Linux, or Windows 10/11.
+- Windows 10/11, or another machine that can run Python and Google Chrome.
 - Python `3.11+` in `PATH`.
-- A Chromium-family browser. MemoryCollector checks Chrome, Edge, Brave, Arc, Vivaldi, Opera, and Chromium in priority order. Firefox and Safari are not supported because they do not expose Chrome DevTools Protocol.
+- Google Chrome.
 - Git, if installing from a repository checkout.
 - OpenCLI is optional. The default path is CDP.
-
-Windows helper setup:
-
-Canonical path: `scripts/windows/setup_env.ps1`.
 
 ```powershell
 git clone <repo-url> MemoryCollector
 cd MemoryCollector
-.\scripts\windows\setup_env.ps1
-```
-
-The compatibility wrapper still works:
-
-```powershell
 .\scripts\setup_env.ps1
 ```
 
-macOS/Linux setup:
+Canonical setup scripts are `scripts/windows/setup_env.ps1` on Windows and `scripts/unix/setup_env.sh` on macOS/Linux.
 
-Canonical path: `scripts/unix/setup_env.sh`.
+macOS/Linux setup:
 
 ```bash
 git clone <repo-url> MemoryCollector
@@ -73,7 +63,7 @@ cd MemoryCollector
 ./scripts/unix/setup_env.sh
 ```
 
-Manual Windows setup also works:
+Manual setup also works:
 
 ```powershell
 python -m venv .venv
@@ -81,23 +71,11 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m playwright install chromium
 ```
 
-Local secrets file:
-
-- MemoryCollector now auto-loads [local.env](local.env) from the repository root for CLI and API startup.
-- Existing process environment variables still win over values in `local.env`.
-- `local.env` is git-ignored and intended for local tokens, MCP commands, and other machine-specific secrets.
-
-Example:
+### 2. Start Trusted Chrome
 
 ```powershell
-MEMORYCOLLECTOR_MCP_GITHUB_COMMAND=npx --yes @modelcontextprotocol/server-github
-GITHUB_PERSONAL_ACCESS_TOKEN=<your GitHub PAT>
-MEMORYCOLLECTOR_GOOGLE_CLIENT_ID=<your Google OAuth desktop client id>
-MEMORYCOLLECTOR_GOOGLE_CLIENT_SECRET=<your Google OAuth desktop client secret>
-MEMORYCOLLECTOR_GOOGLE_REFRESH_TOKEN=<your Google OAuth refresh token>
+.\skills\memorycollector-skill\scripts\start_debug_chrome.ps1
 ```
-
-### 2. Start Trusted Debug Browser
 
 macOS/Linux:
 
@@ -105,17 +83,7 @@ macOS/Linux:
 ./skills/memorycollector-skill/scripts/start_debug_chrome.sh
 ```
 
-Windows:
-
-```powershell
-.\skills\memorycollector-skill\scripts\start_debug_chrome.ps1
-```
-
-Both helpers auto-detect an installed Chromium-family browser. If you want a specific binary:
-
-```bash
-./skills/memorycollector-skill/scripts/start_debug_chrome.sh --chrome-path "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-```
+If Chrome is installed elsewhere:
 
 ```powershell
 .\skills\memorycollector-skill\scripts\start_debug_chrome.ps1 -ChromePath "D:\Path\To\chrome.exe"
@@ -128,25 +96,27 @@ If port `9222` is busy:
 python -m memorycollector.cli cdp-status --endpoint http://127.0.0.1:9333
 ```
 
-By default the helper uses an isolated local profile under `runtime/debug-chrome-profile/`. Use `--use-default-profile` on macOS/Linux or `-UseDefaultProfile` on Windows only when you intentionally want to reuse your OS-wide login cookies, and fully quit that browser first.
-
-Open the source provider and every target provider inside that visible browser, then complete login, MFA, CAPTCHA, suspicious-login checks, and account selection yourself.
+Open the source provider and every target provider inside that visible Chrome, then complete login, MFA, CAPTCHA, suspicious-login checks, and account selection yourself.
 
 ### 3. Run Onboarding Checks
 
 ```powershell
 python -m memorycollector.cli onboarding --source-provider chatgpt --target-provider gemini --target-provider deepseek
-python -m memorycollector.cli capabilities
 python -m memorycollector.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs
 python -m memorycollector.cli find-browser
 python -m memorycollector.cli cdp-status
 python -m memorycollector.cli check-logins --provider chatgpt --provider gemini --provider deepseek
 python -m memorycollector.cli integrations
-python -m memorycollector.cli probe-integration --connector github
-python -m memorycollector.cli collect-integration --connector github --query memory --save
+python -m memorycollector.cli collect-integration --connector github --query memory
 ```
 
-The local API also exposes the same onboarding checklist through `POST /api/onboarding/checklist`. The static web UI does not expose extraction, transfer, browser automation, or onboarding controls.
+Domestic model readiness example:
+
+```powershell
+python -m memorycollector.cli onboarding --source-provider kimi --target-provider deepseek --target-provider doubao --target-provider qwen --target-provider yuanbao
+```
+
+The local web UI also exposes the same onboarding checklist through `POST /api/onboarding/checklist`.
 
 ### 4. Run Migration
 
@@ -161,6 +131,16 @@ Gemini to ChatGPT and DeepSeek:
 ```powershell
 python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider gemini --target-provider chatgpt --target-provider deepseek --raw-dir runtime/agent_runs --transport cdp
 ```
+
+Domestic web model matrix smoke flow:
+
+```powershell
+python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider deepseek --target-provider kimi --target-provider doubao --target-provider qwen --target-provider yuanbao --raw-dir runtime/agent_runs --transport cdp
+python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider kimi --target-provider deepseek --target-provider doubao --raw-dir runtime/agent_runs --transport cdp
+python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider doubao --target-provider deepseek --target-provider kimi --raw-dir runtime/agent_runs --transport cdp
+```
+
+The repeatable experiment design is documented in `docs/plans/2026-05-27-domestic-provider-agent-expansion.md`. Synthetic provider-contract tests cover every domestic model as both a source and target adapter; real CDP matrix runs require the user to complete login, CAPTCHA, MFA, and account selection in the visible debug Chrome.
 
 Each run should use new provider chats for extraction and injection. If the CLI prints `USER_ACTION_REQUIRED`, complete the named step in the visible browser, then rerun or resume the command. Common blockers are login, MFA, CAPTCHA, suspicious-login confirmation, account selection, or a missing chat input.
 
@@ -187,66 +167,43 @@ Trust a migration only after `verify-pipeline` succeeds for the snapshot id prin
 
 ## Architecture
 
+Surfaces:
+
+- Agent surface: `capabilities`, `agent-task`, and `onboarding` CLI/API output for Codex, Cursor, Claude Code, GitHub Copilot, Hermes-style agents, and OpenClaw-style agents.
+- Static web UI: local Memory Library manager only.
+- Memory Library API: `GET /api/memory-library/sources`, `GET /api/memory-library/records`, `PATCH /api/memory-library/records/{memory_id}`, and `DELETE /api/memory-library/records/{memory_id}`.
+
 ```text
-Agent surface
-  -> python -m memorycollector.cli
-  -> CDP-first web LLM migration
-  -> external app integration collection
-  -> diagnostics, verification, and artifact generation
-
-FastAPI local service
-  -> agent-compatible API routes
-  -> Memory Library API for the static page
-
-Static web UI
-  -> memory-management-only UI
-  -> filter, sort, edit, and save local memory records
-
-Storage boundaries
-  -> data/memory_store.json for web LLM snapshots
-  -> data/integration_memory_store.json for external app records
-
-Domain packages
-  -> src/memorycollector/agent_surface/ for agent task, onboarding, and capability discovery
-  -> src/memorycollector/environment/ for local env, browser detection, and CDP readiness
-  -> src/memorycollector/local_memory/ for JSON stores and Memory Library adapters
-  -> src/memorycollector/web_llm/ for provider profiles, questions, extraction, transfer, and verification
-  -> src/memorycollector/integrations/ for external app and MCP connectors
-  -> src/memorycollector/api/ for FastAPI route registration modules
+CLI / FastAPI / Static UI
+  -> onboarding checklist and agent task generation
+  -> orchestration and pipeline logging
+  -> provider profiles as the source of provider metadata
+  -> pure-memory normalization before migration
+  -> connectors/ for CDP, web automation, and manual capture
+  -> transfer.py for target prompts and settings import text
+  -> storage.py and memory_backends/ for local traceable records
+  -> integrations/ for app, web, and MCP-ready personal-context sources
 ```
 
-Agent surface:
+Folder map:
 
-- `python -m memorycollector.cli capabilities` is the first command a newly mounted agent should run; [docs/agent-capabilities.md](docs/agent-capabilities.md) contains the same capability map in readable form.
-- `python -m memorycollector.cli migrate-fresh`, `cdp-collect`, `build-prompt`, and `cdp-inject` are the migration path for Codex, Claude Code, Cursor, Copilot, and other agents.
-- `python -m memorycollector.cli integrations`, `probe-integration`, and `collect-integration --save` are the external app collection path.
-- `POST /api/agent/tasks`, `POST /api/onboarding/checklist`, `/api/automation/jobs`, `/api/migrations`, and browser routes remain available for API clients and regression coverage, but the static webpage does not call them.
-
-Static web UI:
-
-- The page in `static/` is only a Memory Library manager.
-- It does not start browser automation, collect web LLM memory, generate transfer prompts, or inject target prompts.
-
-Memory Library API:
-
-- `GET /api/memory-library/sources`
-- `GET /api/memory-library/records`
-- `PATCH /api/memory-library/records/{memory_id}`
+```text
+src/memorycollector/agent_surface/   agent task, onboarding, capability discovery, agent product profiles
+src/memorycollector/environment/     local env, browser detection, CDP readiness helpers
+src/memorycollector/local_memory/    JSON stores and Memory Library adapter
+src/memorycollector/web_llm/         provider profiles, questions, extraction, transfer, verification
+src/memorycollector/integrations/    external app and MCP connectors
+src/memorycollector/api/             FastAPI route registration modules
+```
 
 Important modules:
 
-- `src/memorycollector/agent_surface/`: agent capability discovery, task instructions, and onboarding. Compatibility shims remain at `src/memorycollector/onboarding.py` and `src/memorycollector/agent_tasks.py`.
-- `src/memorycollector/environment/`: local environment loading, browser discovery, and CDP readiness helpers.
-- `src/memorycollector/local_memory/`: `data/memory_store.json`, `data/integration_memory_store.json`, and the Memory Library adapter.
-- `src/memorycollector/web_llm/`: provider profiles, question packs, extraction, captures, transfer prompts, Pure Memory Package generation, freshness checks, and verification.
-- `src/memorycollector/provider_profiles.py`: compatibility shim for provider URL, selectors, capabilities, status, onboarding, and settings import metadata.
-- `src/memorycollector/memory_normalization.py`: compatibility shim for Pure Memory Package generation and noise filtering.
-- `src/memorycollector/automation/jobs.py`: serializable job progress for CLI/API polling and regression coverage.
-- `src/memorycollector/api/`: FastAPI route registration modules for catalog, agent workflows, integrations, and Memory Library.
-- `src/memorycollector/integrations/`: external app/web/MCP-ready connectors, including GitHub MCP/local git and common app profiles.
-- `src/memorycollector/integrations/google_workspace.py`: Google OAuth/API connectors for Gmail and Google Calendar account and usage-memory extraction.
-- `src/memorycollector/integration_memory.py`: separate JSON store for external source records with source id, timestamps, provenance, and conflict-safe upserts.
-- `src/memorycollector/memory_library.py`: unified editable view over full web snapshots and external integration records.
+- `src/memorycollector/provider_profiles.py`: provider URL, selectors, capabilities, status, onboarding, and settings import metadata.
+- `src/memorycollector/agent_surface/products.py`: supported coding-agent and agent-product mounting profiles, including Codex, Cursor, Claude Code, GitHub Copilot, Hermes-style, and OpenClaw-style agents.
+- `src/memorycollector/memory_normalization.py`: Pure Memory Package generation and noise filtering.
+- `src/memorycollector/onboarding.py`: setup and migration checklist builder.
+- `src/memorycollector/automation/jobs.py`: serializable job progress for UI polling.
+- `src/memorycollector/integrations/`: external app/web/MCP-ready connectors, including a local GitHub connector.
 - `src/memorycollector/connectors/cdp.py`: trusted Chrome CDP connector.
 - `src/memorycollector/connectors/web.py`: Playwright persistent-profile connector.
 - `src/memorycollector/question_packs.py`: provider question packs with generic fallback for scaffold profiles.
@@ -264,6 +221,14 @@ Important modules:
 
 Provider-specific settings import/export should be capability-level metadata, not a new branch in the core workflow.
 
+Domestic web providers use the same `ProviderAutomationProfile` boundary as global providers. Their support level should move from `experimental` to `verified` only after a successful source extraction run and a successful target injection run in a logged-in CDP Chrome session.
+
+Kimi and Doubao satisfied that gate on 2026-05-27 through live `Doubao -> Kimi + DeepSeek` and `Kimi -> Doubao + DeepSeek` CDP-first migrations.
+
+## Agent Product Mounting
+
+MemoryCollector exposes an agent-product surface through `python -m memorycollector.cli capabilities --json`. The current product profiles include Codex, Cursor, Claude Code / cc, GitHub Copilot Chat, Hermes-style agents, and OpenClaw-style agents. These profiles describe how an agent mounts MemoryCollector; they are separate from web LLM provider profiles so agent-product support does not leak into browser selector logic.
+
 ## Privacy And Local Data
 
 MemoryCollector is local-first. Private memory and run artifacts stay on this machine unless the user shares them.
@@ -271,7 +236,6 @@ MemoryCollector is local-first. Private memory and run artifacts stay on this ma
 Sensitive local paths:
 
 - `data/memory_store.json`: local snapshot registry and memory text.
-- `data/integration_memory_store.json`: optional external app/MCP memory records collected through integration connectors.
 - `runtime/agent_runs/`: raw captures, exact answers, prompt files, prompt metadata, and pipeline logs.
 - `runtime/debug-chrome-profile/` and browser profiles.
 - generated screenshots or logs from manual debugging.
@@ -288,85 +252,29 @@ MemoryCollector keeps three layers separate:
 
 This keeps migration cleaner while preserving enough local evidence to debug extraction quality.
 
-## Local Memory Library
-
-The local web UI is a memory-management-only UI. It includes a Memory Library section that merges two authoritative local stores into one editable surface:
-
-- Web LLM snapshots from `data/memory_store.json`.
-- External app records from `data/integration_memory_store.json`.
-
-Records can be filtered by source and store, sorted by updated time, edited in place, and saved back to the store they came from. Snapshot edits update `data/memory_store.json`; integration edits update `data/integration_memory_store.json`. The Memory Library API surface is `GET /api/memory-library/sources`, `GET /api/memory-library/records`, and `PATCH /api/memory-library/records/{memory_id}`.
-
 ## Future Integrations
 
-The primary workflow still migrates web LLM memory. External app/MCP memory is a separate, optional collection layer under `src/memorycollector/integrations/` and `src/memorycollector/integration_memory.py`.
+The MVP migrates web LLM memory. The project also reserves `src/memorycollector/integrations/` for future personal-context sources:
 
-Earlier scaffold docs named Slack, LinkedIn, Notion, Google Drive, and Calendar as extension points; the current default connector set keeps those and adds GitHub enrichment, Gmail, Google Calendar, Microsoft Teams, Outlook Mail, Jira, and Linear.
+- Slack or Teams threads
+- Gmail or Outlook messages
+- LinkedIn profile or activity data
+- calendars and meetings
+- Google Drive, Notion, GitHub, CRM, or document stores
+- MCP servers that expose personal or work context through tools
 
-Default connectors:
+Future connectors should return normalized integration records and stay independent from provider page automation. A later orchestration layer can combine web LLM snapshots with external context before handing them to a memory backend.
 
-- GitHub
-- Gmail
-- Google Calendar
-- Google Drive
-- Notion
-- Slack
-- Microsoft Teams
-- Outlook Mail
-- LinkedIn
-- Jira
-- Linear
-
-Every connector returns normalized `IntegrationRecord` objects and stays independent from provider page automation. These records can be saved into `data/integration_memory_store.json` with source id, record id, created/updated/collected timestamps, source type, provenance, URL, title, text, and metadata.
-
-GitHub has a dedicated connector. Without credentials it reads local git metadata when run inside a repository. With a configured MCP command, it can also normalize profile, starred repositories, repositories, events, issues, pull requests, commit counts, and commit frequency. Configure MCP commands through environment variables such as `MEMORYCOLLECTOR_MCP_GITHUB_COMMAND`; credentials stay in the MCP server/user environment, not in agent chat.
-
-Gmail and Google Calendar now have Google API-first connectors with MCP fallback. Configure a Google Cloud OAuth consent screen, create a Desktop OAuth client, enable Gmail API and Google Calendar API, then place either a short-lived `MEMORYCOLLECTOR_GOOGLE_ACCESS_TOKEN` or the refresh-token trio below in `local.env`:
-
-```powershell
-MEMORYCOLLECTOR_GOOGLE_CLIENT_ID=<your Google OAuth desktop client id>
-MEMORYCOLLECTOR_GOOGLE_CLIENT_SECRET=<your Google OAuth desktop client secret>
-MEMORYCOLLECTOR_GOOGLE_REFRESH_TOKEN=<your Google OAuth refresh token>
-```
-
-Recommended read scopes:
-
-- Gmail: `https://www.googleapis.com/auth/gmail.readonly`
-- Google Calendar: `https://www.googleapis.com/auth/calendar.calendarlist.readonly` and `https://www.googleapis.com/auth/calendar.events.readonly`
-
-The Gmail connector reads account profile data and message metadata using Gmail search queries. It stores subjects, headers, labels, dates, snippets, and thread ids, not full email bodies. The Calendar connector reads calendar-list metadata and primary-calendar events, including event title, time, organizer, attendees, location/link, and description when returned by the API. These are normalized as durable usage-memory records and can be saved with `--save`.
-
-Google also offers official Google Workspace remote MCP servers for Gmail and Calendar. They are useful for agent tools, but currently require Google Cloud project setup, MCP service enablement, OAuth consent, and an MCP client that supports remote OAuth. MemoryCollector's built-in path remains local OAuth/API for deterministic collection and tests, while configured stdio MCP clients still work as fallbacks.
-
-For the official `@modelcontextprotocol/server-github`, MemoryCollector does not open a browser popup or device-login flow. The supported path is a GitHub Personal Access Token in the same environment as the MCP server:
-
-```powershell
-$env:MEMORYCOLLECTOR_MCP_GITHUB_COMMAND = 'npx --yes @modelcontextprotocol/server-github'
-$env:GITHUB_PERSONAL_ACCESS_TOKEN = '<your GitHub PAT>'
-python -m memorycollector.cli probe-integration --connector github
-```
-
-`probe-integration --connector github` now reports `auth_status`, `auth_account_login`, `auth_account_url`, `auth_scopes`, and `auth_token_env`. When `auth_status=authenticated`, `collect-integration --connector github` can use the authenticated GitHub account even outside a local git repository.
-
-If you prefer not to set user-level OS environment variables, put the same values in [local.env](local.env) and restart the MemoryCollector API process before testing again.
-
-Collect and optionally persist records:
+The current testable scaffold includes a GitHub connector that reads local git metadata without a token:
 
 ```powershell
 python -m memorycollector.cli integrations
-python -m memorycollector.cli probe-integration --connector github
 python -m memorycollector.cli collect-integration --connector github --query memory
-python -m memorycollector.cli collect-integration --connector github --query memory --save --integration-store data/integration_memory_store.json
-python -m memorycollector.cli probe-integration --connector gmail
-python -m memorycollector.cli collect-integration --connector gmail --query "durable decisions" --save
-python -m memorycollector.cli collect-integration --connector google_calendar --query "upcoming deadlines" --save
 ```
 
-The API exposes the same boundary through `GET /api/integrations` and `POST /api/integrations/{connector_id}/collect`. Send `{"query": "memory", "save": true}` to persist records to the local integration memory store.
+The API exposes the same boundary through `GET /api/integrations` and `POST /api/integrations/{connector_id}/collect`.
 
-Use `probe-integration` before `collect-integration` when wiring a real MCP server. It checks whether the configured stdio command is present, whether the server starts, and whether the exposed tool names match what MemoryCollector expects.
-
-If no MCP server is configured, app connectors return setup/status records instead of failing or fabricating data. This makes the broader digital-world memory layer testable while keeping the web LLM migration base honest and stable.
+Default MCP-ready scaffold connectors currently include GitHub, Slack, LinkedIn, Notion, Google Drive, and Calendar. GitHub can collect local git metadata today; the others return setup records until the user wires the corresponding MCP server or API adapter. This keeps the product boundary pointed at full digital-world memory without fabricating external data.
 
 ## Development
 
@@ -374,6 +282,7 @@ Run focused tests while changing provider architecture:
 
 ```powershell
 python -m pytest tests/test_provider_profiles.py tests/test_api.py tests/test_cdp_connector.py tests/test_web_connector.py -q
+python -m pytest tests/test_provider_profiles.py tests/test_web_connector.py tests/test_transfer.py tests/test_cli.py::test_cli_capabilities_outputs_agent_discovery_json -q
 ```
 
 Run the full suite:
@@ -390,29 +299,17 @@ Run packaging sanity check:
 
 ## Startup Scripts
 
-MemoryCollector is primarily an agent-mounted CLI workflow. Optional local UI startup helpers live under `scripts/windows/` and `scripts/unix/`; root launchers were removed to keep the repository root clean.
-
-Canonical Windows scripts:
-
 ```powershell
-.\scripts\windows\setup_env.ps1
-.\scripts\windows\open_memorycollector.ps1
-.\scripts\windows\start_memorycollector.ps1
-.\scripts\windows\close_memorycollector.ps1
-```
-
-Canonical macOS/Linux scripts:
-
-```bash
-./scripts/unix/setup_env.sh
-./scripts/unix/start_memorycollector.sh
+.\open_memorycollector.ps1
+.\start_memorycollector.ps1
+.\close_memorycollector.ps1
 ```
 
 Windows double-click wrappers are also available:
 
 ```text
-scripts/windows/Open MemoryCollector.bat
-scripts/windows/Close MemoryCollector.bat
+Open MemoryCollector.bat
+Close MemoryCollector.bat
 ```
 
 ## API Surface
@@ -429,9 +326,6 @@ scripts/windows/Close MemoryCollector.bat
 - `GET /api/snapshots/{snapshot_id}`
 - `GET /api/memory/records`
 - `GET /api/memory/records/{snapshot_id}`
-- `GET /api/memory-library/sources`
-- `GET /api/memory-library/records`
-- `PATCH /api/memory-library/records/{memory_id}`
 - `POST /api/transfer`
 - `POST /api/browser/open`
 - `POST /api/browser/inject`

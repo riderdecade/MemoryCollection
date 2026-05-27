@@ -106,6 +106,10 @@ def test_cli_capabilities_outputs_agent_discovery_json(capsys):
     assert "agent_surface" in groups
     assert "migrate-fresh" in groups["web_llm_migration"]["commands"]
     assert "collect-integration" in groups["external_app_memory"]["commands"]
+    agent_products = {product["id"]: product for product in payload["agent_products"]}
+    assert {"codex", "cursor", "claude_code", "hermes", "openclaw"}.issubset(agent_products)
+    assert agent_products["hermes"]["status"] == "adapter_ready"
+    assert agent_products["openclaw"]["status"] == "adapter_ready"
 
 
 def test_cli_capabilities_outputs_readable_summary(capsys):

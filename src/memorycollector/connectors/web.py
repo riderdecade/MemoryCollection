@@ -17,9 +17,6 @@ from memorycollector.provider_profiles import PROVIDER_URLS, get_provider_profil
 from memorycollector.question_packs import MemoryQuestion
 
 
-__all__ = ["PROVIDER_URLS", "WebAutomationConnector", "_open_new_chat_page", "_wait_for_input_box"]
-
-
 T = TypeVar("T")
 
 
@@ -57,7 +54,7 @@ class WebAutomationConnector:
     def _inject_prompt_in_context(self, context, provider_id: ProviderId, prompt: str) -> dict:
         page = _open_new_chat_page(context, provider_id)
         page.wait_for_timeout(1200)
-        input_box = _wait_for_input_box(lambda: _find_input_box(page))
+        input_box = _wait_for_input_box(lambda: _find_input_box(page, provider_id))
         input_box.fill(prompt)
         input_box.press("Enter")
         return {
@@ -97,10 +94,10 @@ class WebAutomationConnector:
     ) -> list[AutomationResponse]:
         page = _open_new_chat_page(context, provider_id)
         page.wait_for_timeout(1200)
-        _wait_for_input_box(lambda: _find_input_box(page))
+        _wait_for_input_box(lambda: _find_input_box(page, provider_id))
         report = collect_with_retries(
             questions,
-            lambda question, prompt_text, *, round_index: self._ask_question(page, prompt_text),
+            lambda question, prompt_text, *, round_index: self._ask_question(page, prompt_text, provider_id=provider_id),
             progress_callback=lambda event: _emit_collection_progress("playwright", provider_id, event, progress_callback),
         )
         self.last_collection_report = report
@@ -173,9 +170,9 @@ class WebAutomationConnector:
                 self._worker = _BrowserWorker()
             return self._worker
 
-    def _ask_question(self, page, question_text: str) -> str:
+    def _ask_question(self, page, question_text: str, provider_id: ProviderId = "other") -> str:
         before_text = _page_text(page)
-        input_box = _find_input_box(page)
+        input_box = _find_input_box(page, provider_id)
         input_box.fill(question_text)
         input_box.press("Enter")
         page.wait_for_timeout(8000)
@@ -227,13 +224,8 @@ def _ensure_new_chat(page, provider_id: ProviderId) -> None:
     )
 
 
-def _find_input_box(page):
-    selectors = [
-        "textarea",
-        "[contenteditable='true']",
-        "div.ProseMirror",
-        "[role='textbox']",
-    ]
+def _find_input_box(page, provider_id: ProviderId = "other"):
+    selectors = list(get_provider_profile(provider_id).input_selectors)
     for selector in selectors:
         locator = page.locator(selector).last
         try:
