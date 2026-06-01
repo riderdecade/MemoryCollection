@@ -102,6 +102,18 @@ class IntegrationCollectRequest(BaseModel):
     save: bool = True
 
 
+class IntegrationLinkUpdateRequest(BaseModel):
+    token: str
+
+    @field_validator("token")
+    @classmethod
+    def token_must_not_be_blank(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("token must not be blank")
+        return stripped
+
+
 class MemoryLibraryUpdateRequest(BaseModel):
     title: str | None = None
     text: str | None = None

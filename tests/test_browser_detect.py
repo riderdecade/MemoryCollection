@@ -92,6 +92,27 @@ def test_check_provider_logins_returns_early_when_all_logged_in(monkeypatch):
     assert len(calls) == 1
 
 
+def test_check_provider_logins_uses_provider_profile_hosts_for_domestic_pages(monkeypatch):
+    def fake_fetch(endpoint):
+        return [
+            {"type": "page", "url": "https://www.kimi.com/"},
+            {"type": "page", "url": "https://www.doubao.com/chat/"},
+        ]
+
+    monkeypatch.setattr(browser_detect, "_fetch_tabs", fake_fetch)
+    monkeypatch.setattr(browser_detect.time, "sleep", lambda _seconds: None)
+
+    result = browser_detect.check_provider_logins(
+        "http://127.0.0.1:9222",
+        ["kimi", "doubao"],
+        settle_seconds=0,
+        max_wait_seconds=10,
+        poll_interval_seconds=1,
+    )
+
+    assert result == {"kimi": "likely_logged_in", "doubao": "likely_logged_in"}
+
+
 def test_check_provider_logins_polls_until_deadline_when_not_all_logged_in(monkeypatch):
     fake_fetch_returns = [
         [

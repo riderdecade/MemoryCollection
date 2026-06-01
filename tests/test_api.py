@@ -360,8 +360,11 @@ def test_integrations_endpoint_lists_mcp_ready_connectors(tmp_path):
     payload = response.json()
     connector_ids = [connector["connector_id"] for connector in payload["integrations"]]
     assert "github" in connector_ids
+    assert "notion" in connector_ids
     github = next(connector for connector in payload["integrations"] if connector["connector_id"] == "github")
     assert "mcp_ready" in github["capabilities"]
+    notion = next(connector for connector in payload["integrations"] if connector["connector_id"] == "notion")
+    assert notion["credential_env_key"] == "NOTION_API_TOKEN"
 
 
 def test_integration_collect_endpoint_returns_records(tmp_path, monkeypatch):
@@ -392,6 +395,36 @@ def test_integration_collect_endpoint_returns_records(tmp_path, monkeypatch):
     assert payload["connector_id"] == "github"
     assert payload["records"][0]["record_id"] == "repo"
     assert payload["records"][0]["metadata"] == {"query": "memory"}
+    assert payload["saved_count"] == 1
+
+
+def test_integration_link_endpoint_reports_masked_notion_token(tmp_path, monkeypatch):
+    env_file = tmp_path / "local.env"
+    env_file.write_text("NOTION_API_TOKEN=secret-notion-token\n", encoding="utf-8")
+    monkeypatch.setattr("memorycollector.environment.local_env.DEFAULT_LOCAL_ENV_PATH", env_file)
+    monkeypatch.setattr("memorycollector.local_env.DEFAULT_LOCAL_ENV_PATH", env_file)
+    client = _client(tmp_path, automation_connector=FakeAutomationConnector())
+
+    response = client.get("/api/integrations/notion/link")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["connector_id"] == "notion"
+    assert payload["secret_present"] is True
+    assert payload["secret_env_key"] == "NOTION_API_TOKEN"
+    assert payload["masked_value"].startswith("***")
+
+
+def test_integration_link_update_persists_notion_token_to_local_env(tmp_path, monkeypatch):
+    env_file = tmp_path / "local.env"
+    monkeypatch.setattr("memorycollector.environment.local_env.DEFAULT_LOCAL_ENV_PATH", env_file)
+    monkeypatch.setattr("memorycollector.local_env.DEFAULT_LOCAL_ENV_PATH", env_file)
+    client = _client(tmp_path, automation_connector=FakeAutomationConnector())
+
+    response = client.put("/api/integrations/notion/link", json={"token": "secret-notion-token"})
+
+    assert response.status_code == 200
+    assert "NOTION_API_TOKEN=secret-notion-token" in env_file.read_text(encoding="utf-8")
 
 
 def test_shutdown_route_is_registered_without_exiting_tests(tmp_path):

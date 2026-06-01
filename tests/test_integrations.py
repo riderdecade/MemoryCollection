@@ -1,26 +1,10 @@
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 
-import pytest
-
 from memorycollector.integrations import GitHubIntegrationConnector, IntegrationRecord, IntegrationRegistry, McpIntegrationConnector, NullIntegrationConnector
-from memorycollector.integrations.github import GitHubAuthResult, probe_github_account_connection
-
-
-class FakeMcpClient:
-    configured = True
-
-    def __init__(self, payloads: dict[str, object]):
-        self.payloads = payloads
-        self.calls: list[tuple[str, dict]] = []
-
-    def call_tool(self, tool_name: str, arguments: dict | None = None) -> object:
-        self.calls.append((tool_name, arguments or {}))
-        payload = self.payloads.get(tool_name, [])
-        if callable(payload):
-            return payload(arguments or {})
-        return payload
+from memorycollector.integrations.notion import NotionIntegrationConnector
 
 
 @dataclass
@@ -72,15 +56,19 @@ def test_default_registry_exposes_github_mcp_ready_connector():
     assert "mcp_ready" in connector.capabilities
 
 
-def test_default_registry_exposes_digital_world_mcp_scaffolds():
+def test_default_registry_exposes_real_notion_connector_and_other_mcp_scaffolds():
     registry = IntegrationRegistry.with_defaults()
 
     connector_ids = {connector.connector_id for connector in registry.list()}
 
     assert {"github", "slack", "linkedin", "notion"}.issubset(connector_ids)
     assert registry.get("slack").capabilities == ("collect", "mcp_ready", "requires_mcp_server")
+    notion = registry.get("notion")
+    assert isinstance(notion, NotionIntegrationConnector)
+    assert "notion_api_ready" in notion.capabilities
     metadata = {item["connector_id"]: item for item in registry.list_metadata()}
-    assert metadata["notion"]["status"] == "mcp_ready"
+    assert metadata["notion"]["status"] == "available"
+    assert metadata["notion"]["credential_env_key"] == "NOTION_API_TOKEN"
 
 
 def test_mcp_integration_connector_returns_configuration_stub_record():
@@ -132,347 +120,88 @@ def test_github_connector_collects_local_repo_summary_with_injected_runner(tmp_p
     assert any("log" in command for command in calls)
 
 
-def test_github_connector_collects_mcp_memory_and_commit_frequency(tmp_path):
+class _FakeGitHubResponse:
+    def __init__(self, payload: object):
+        self._payload = payload
+        self.headers = {}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+    def read(self) -> bytes:
+        import json
+
+        return json.dumps(self._payload).encode("utf-8")
+
+
+def test_github_connector_collects_query_repository_from_github_api(tmp_path):
+    calls: list[str] = []
+
     def fake_runner(command, **kwargs):
-        if "rev-parse" in command:
-            return type("Result", (), {"returncode": 0, "stdout": str(tmp_path), "stderr": ""})()
-        if "remote" in command:
-            return type("Result", (), {"returncode": 0, "stdout": "https://github.com/example/project.git\n", "stderr": ""})()
-        if "log" in command:
-            return type(
-                "Result",
-                (),
+        return type("Result", (), {"returncode": 1, "stdout": "", "stderr": "not a repo"})()
+
+    def fake_urlopen(request, timeout=0):
+        calls.append(request.full_url)
+        if "/search/repositories" in request.full_url:
+            return _FakeGitHubResponse(
                 {
-                    "returncode": 0,
-                    "stdout": (
-                        "abc123\tAdd connector docs\t2026-05-21T00:00:00+00:00\n"
-                        "def456\tHarden pipeline\t2026-05-20T00:00:00+00:00\n"
-                    ),
-                    "stderr": "",
-                },
-            )()
-        return type("Result", (), {"returncode": 1, "stdout": "", "stderr": "unsupported"})()
-
-    mcp_client = FakeMcpClient(
-        {
-            "github.get_profile": {"login": "taoqiang", "name": "Tao Qiang", "url": "https://github.com/taoqiang"},
-            "github.list_starred_repositories": [
-                {"full_name": "modelcontextprotocol/servers", "url": "https://github.com/modelcontextprotocol/servers"},
-                {"full_name": "openai/openai-python", "url": "https://github.com/openai/openai-python"},
-            ],
-            "github.list_repositories": [
-                {"full_name": "taoqiang/memorycollector", "url": "https://github.com/taoqiang/memorycollector"}
-            ],
-            "github.list_recent_events": [{"type": "PushEvent", "repo": "taoqiang/memorycollector"}],
-            "github.list_issues": [{"repo": "taoqiang/memorycollector", "title": "Track connector robustness"}],
-            "github.list_pull_requests": [{"repo": "taoqiang/memorycollector", "title": "Add MCP memory sources"}],
-        }
-    )
-    connector = GitHubIntegrationConnector(repo_path=tmp_path, command_runner=fake_runner, mcp_client=mcp_client)
-
-    records = connector.collect(query="memory")
-    metadata = records[0].metadata
-
-    assert records[0].source_id == "github"
-    assert records[0].record_id == "github-memory-summary"
-    assert metadata["collection_kind"] == "github_memory_summary"
-    assert metadata["source_type"] == "github_mcp_and_local_git"
-    assert metadata["starred_repository_count"] == 2
-    assert metadata["repository_count"] == 1
-    assert metadata["event_count"] == 1
-    assert metadata["issue_count"] == 1
-    assert metadata["pull_request_count"] == 1
-    assert metadata["local_commit_count"] == 2
-    assert metadata["commit_frequency_by_repo"][str(tmp_path)]["commits_per_day"] == pytest.approx(1.0)
-    assert {call[0] for call in mcp_client.calls} >= {
-        "github.get_profile",
-        "github.list_starred_repositories",
-        "github.list_repositories",
-    }
-
-
-def test_probe_github_account_connection_reads_authenticated_user():
-    class FakeResponse:
-        def __init__(self):
-            self.headers = {"X-OAuth-Scopes": "repo, read:user"}
-
-        def read(self) -> bytes:
-            return b'{"login":"riderdecade","name":"Tao Qiang","html_url":"https://github.com/riderdecade"}'
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, exc_type, exc, tb):
-            return False
-
-    def fake_urlopen(request, timeout):
-        assert request.full_url == "https://api.github.com/user"
-        assert request.headers["Authorization"] == "Bearer test-token"
-        return FakeResponse()
-
-    result = probe_github_account_connection(
-        environ={"GITHUB_PERSONAL_ACCESS_TOKEN": "test-token"},
-        urlopen_runner=fake_urlopen,
-    )
-
-    assert result.configured is True
-    assert result.authenticated is True
-    assert result.status == "authenticated"
-    assert result.account["login"] == "riderdecade"
-    assert result.scopes == ("repo", "read:user")
-
-
-def test_github_connector_adapts_official_github_mcp_server(tmp_path):
-    def fake_runner(command, **kwargs):
-        if "rev-parse" in command:
-            return type("Result", (), {"returncode": 0, "stdout": str(tmp_path), "stderr": ""})()
-        if "remote" in command:
-            return type("Result", (), {"returncode": 0, "stdout": "https://github.com/riderdecade/private-repo.git\n", "stderr": ""})()
-        if "log" in command:
-            return type(
-                "Result",
-                (),
-                {
-                    "returncode": 0,
-                    "stdout": (
-                        "abc123\tAdd connector docs\t2026-05-21T00:00:00+00:00\n"
-                        "def456\tHarden pipeline\t2026-05-20T00:00:00+00:00\n"
-                    ),
-                    "stderr": "",
-                },
-            )()
-        return type("Result", (), {"returncode": 1, "stdout": "", "stderr": "unsupported"})()
-
-    def search_repositories(arguments: dict) -> object:
-        query = arguments.get("query", "")
-        if query.startswith("user:riderdecade"):
-            return {
-                "items": [
+                    "items": [
+                        {
+                            "full_name": "riderdecade/FinChat-Agentic-Finance-QA-System",
+                            "html_url": "https://github.com/riderdecade/FinChat-Agentic-Finance-QA-System",
+                            "description": "FinChat: agentic financial QA system",
+                            "updated_at": "2026-03-31T14:13:34Z",
+                            "language": "TypeScript",
+                            "stargazers_count": 7,
+                            "forks_count": 1,
+                        }
+                    ]
+                }
+            )
+        if "/repos/riderdecade/FinChat-Agentic-Finance-QA-System/readme" in request.full_url:
+            content = base64.b64encode("# FinChat\n\nAgentic finance QA memory.".encode("utf-8")).decode("ascii")
+            return _FakeGitHubResponse({"content": content, "encoding": "base64", "path": "README.md"})
+        if "/repos/riderdecade/FinChat-Agentic-Finance-QA-System/commits" in request.full_url:
+            return _FakeGitHubResponse(
+                [
                     {
-                        "full_name": "riderdecade/FinChat-Agentic-Finance-QA-System",
-                        "html_url": "https://github.com/riderdecade/FinChat-Agentic-Finance-QA-System",
-                        "description": "Finance QA system",
-                        "updated_at": "2026-05-20T00:00:00Z",
-                    },
-                    {
-                        "full_name": "riderdecade/PicToDocx",
-                        "html_url": "https://github.com/riderdecade/PicToDocx",
-                        "description": "Image to docx",
-                        "updated_at": "2026-05-19T00:00:00Z",
-                    },
+                        "sha": "abcdef123456",
+                        "commit": {"message": "Refine FinChat retrieval", "author": {"date": "2026-03-31T14:13:34Z"}},
+                        "html_url": "https://github.com/riderdecade/FinChat-Agentic-Finance-QA-System/commit/abcdef123456",
+                    }
                 ]
-            }
-        return {"items": []}
+            )
+        raise AssertionError(f"Unexpected URL: {request.full_url}")
 
-    def list_commits(arguments: dict) -> object:
-        repo = arguments["repo"]
-        return [
-            {
-                "sha": f"{repo}-1",
-                "html_url": f"https://github.com/riderdecade/{repo}/commit/{repo}-1",
-                "commit": {"message": f"Update {repo}", "author": {"date": "2026-05-21T00:00:00Z"}},
-                "author": {"login": "riderdecade"},
-            },
-            {
-                "sha": f"{repo}-2",
-                "html_url": f"https://github.com/riderdecade/{repo}/commit/{repo}-2",
-                "commit": {"message": f"Refine {repo}", "author": {"date": "2026-05-20T00:00:00Z"}},
-                "author": {"login": "riderdecade"},
-            },
-        ]
-
-    def search_issues(arguments: dict) -> object:
-        query = arguments.get("q", "")
-        if "is:pr" in query:
-            return {"items": [{"number": 12, "title": "Add MCP bridge", "html_url": "https://github.com/riderdecade/PicToDocx/pull/12"}]}
-        return {"items": [{"number": 8, "title": "Track migration work", "html_url": "https://github.com/riderdecade/PicToDocx/issues/8"}]}
-
-    mcp_client = FakeMcpClient(
-        {
-            "github.get_profile": lambda arguments: (_ for _ in ()).throw(RuntimeError("Tool not found")),
-            "search_users": {"items": [{"login": "riderdecade", "name": "Tao Qiang", "html_url": "https://github.com/riderdecade"}]},
-            "search_repositories": search_repositories,
-            "list_commits": list_commits,
-            "search_issues": search_issues,
-        }
-    )
-    connector = GitHubIntegrationConnector(repo_path=tmp_path, command_runner=fake_runner, mcp_client=mcp_client)
-
-    records = connector.collect(query="memory")
-    metadata = records[0].metadata
-
-    assert records[0].record_id == "github-memory-summary"
-    assert metadata["mcp_toolset"] == "official_github_server"
-    assert metadata["profile"]["login"] == "riderdecade"
-    assert metadata["repository_count"] == 2
-    assert metadata["issue_count"] == 1
-    assert metadata["pull_request_count"] == 1
-    assert metadata["starred_repository_count"] == 0
-    assert metadata["starred_repository_status"] == "unsupported_by_toolset"
-    assert metadata["commit_frequency_by_repo"]["riderdecade/FinChat-Agentic-Finance-QA-System"]["commit_count"] == 2
-    assert metadata["commit_frequency_by_repo"][str(tmp_path)]["commit_count"] == 2
-    assert {call[0] for call in mcp_client.calls} >= {"search_users", "search_repositories", "list_commits", "search_issues"}
-
-
-def test_github_connector_uses_authenticated_account_without_repo_hint(tmp_path):
-    def fake_runner(command, **kwargs):
-        if "rev-parse" in command:
-            return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
-        if "remote" in command:
-            return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
-        if "log" in command:
-            return type(
-                "Result",
-                (),
-                {
-                    "returncode": 0,
-                    "stdout": "abc123\tAdd connector docs\t2026-05-21T00:00:00+00:00\n",
-                    "stderr": "",
-                },
-            )()
-        return type("Result", (), {"returncode": 1, "stdout": "", "stderr": "unsupported"})()
-
-    def search_repositories(arguments: dict) -> object:
-        assert arguments["query"] == "user:connected-user"
-        return {
-            "items": [
-                {
-                    "full_name": "connected-user/memorycollector",
-                    "html_url": "https://github.com/connected-user/memorycollector",
-                    "description": "MemoryCollector repo",
-                    "updated_at": "2026-05-21T00:00:00Z",
-                }
-            ]
-        }
-
-    mcp_client = FakeMcpClient(
-        {
-            "github.get_profile": lambda arguments: (_ for _ in ()).throw(RuntimeError("Tool not found")),
-            "search_users": {"items": []},
-            "search_repositories": search_repositories,
-            "list_commits": [
-                {
-                    "sha": "repo-1",
-                    "html_url": "https://github.com/connected-user/memorycollector/commit/repo-1",
-                    "commit": {"message": "Update memorycollector", "author": {"date": "2026-05-21T00:00:00Z"}},
-                }
-            ],
-            "search_issues": {"items": []},
-        }
-    )
     connector = GitHubIntegrationConnector(
         repo_path=tmp_path,
         command_runner=fake_runner,
-        mcp_client=mcp_client,
-        account_probe=lambda: GitHubAuthResult(
-            configured=True,
-            authenticated=True,
-            status="authenticated",
-            detail="Authenticated as connected-user.",
-            token_env="GITHUB_PERSONAL_ACCESS_TOKEN",
-            account={"login": "connected-user", "name": "Connected User", "html_url": "https://github.com/connected-user"},
-            scopes=("repo",),
-        ),
+        environ={"GITHUB_PERSONAL_ACCESS_TOKEN": "secret-token"},
+        urlopen_runner=fake_urlopen,
     )
 
-    records = connector.collect(query="memory")
-    metadata = records[0].metadata
-
-    assert metadata["profile"]["login"] == "connected-user"
-    assert metadata["auth_status"] == "authenticated"
-    assert metadata["authenticated_account"]["login"] == "connected-user"
-    assert metadata["repository_count"] == 1
-
-
-def test_default_registry_exposes_ten_common_app_mcp_connectors_with_profiles():
-    registry = IntegrationRegistry.with_defaults()
-    connector_ids = {connector.connector_id for connector in registry.list()}
-
-    expected = {
-        "gmail",
-        "google_calendar",
-        "google_drive",
-        "notion",
-        "slack",
-        "microsoft_teams",
-        "outlook_mail",
-        "linkedin",
-        "jira",
-        "linear",
-    }
-
-    assert expected.issubset(connector_ids)
-    metadata = {item["connector_id"]: item for item in registry.list_metadata()}
-    for connector_id in expected:
-        expected_status = "google_api_ready" if connector_id in {"gmail", "google_calendar"} else "mcp_ready"
-        assert metadata[connector_id]["status"] == expected_status
-        assert "durable_memory_fields" in metadata[connector_id]
-
-
-@pytest.mark.parametrize(
-    "connector_id",
-    [
-        "gmail",
-        "google_calendar",
-        "google_drive",
-        "notion",
-        "slack",
-        "microsoft_teams",
-        "outlook_mail",
-        "linkedin",
-        "jira",
-        "linear",
-    ],
-)
-def test_app_mcp_connectors_collect_records_with_injected_client(connector_id):
-    mcp_client = FakeMcpClient(
-        {
-            f"{connector_id}.search_memory": [
-                {
-                    "id": "item-1",
-                    "title": "Durable context item",
-                    "text": "User repeatedly discusses robust memory migration.",
-                    "created_at": "2026-05-21T00:00:00+00:00",
-                    "url": f"https://example.test/{connector_id}/item-1",
-                }
-            ]
-        }
-    )
-    registry = IntegrationRegistry.with_defaults(mcp_clients={connector_id: mcp_client})
-
-    records = registry.get(connector_id).collect(query="memory")
+    records = connector.collect(query="finchat")
 
     assert len(records) == 1
-    assert records[0].source_id == connector_id
-    assert records[0].record_id == "item-1"
-    assert records[0].metadata["collection_kind"] == "app_mcp_memory"
-    assert records[0].metadata["source_type"] == "mcp"
-    assert records[0].metadata["provenance"] == f"{connector_id}_mcp"
+    assert records[0].record_id == "repo:riderdecade/FinChat-Agentic-Finance-QA-System"
+    assert records[0].title == "riderdecade/FinChat-Agentic-Finance-QA-System"
+    assert "Agentic finance QA memory." in records[0].text
+    assert "Refine FinChat retrieval" in records[0].text
+    assert records[0].metadata["query"] == "finchat"
+    assert records[0].metadata["source_type"] == "github_api"
+    assert any("/search/repositories" in url for url in calls)
 
 
-def test_app_mcp_connector_without_client_returns_setup_record():
-    connector = IntegrationRegistry.with_defaults().get("gmail")
+def test_notion_connector_returns_setup_record_when_token_missing():
+    connector = NotionIntegrationConnector(environ={})
 
-    records = connector.collect(query="memory")
-
-    assert len(records) == 1
-    assert records[0].record_id == "gmail-google-workspace-setup"
-    assert records[0].metadata["status"] == "needs_google_oauth"
-    assert records[0].metadata["collection_kind"] == "google_workspace_setup"
-
-
-def test_app_mcp_connector_returns_error_record_when_mcp_call_fails():
-    class FailingMcpClient:
-        configured = True
-
-        def call_tool(self, tool_name: str, arguments: dict | None = None) -> object:
-            raise RuntimeError("Tool not found")
-
-    registry = IntegrationRegistry.with_defaults(mcp_clients={"gmail": FailingMcpClient()})
-
-    records = registry.get("gmail").collect(query="memory")
+    records = connector.collect(query="project memory")
 
     assert len(records) == 1
-    assert records[0].record_id == "gmail-mcp-error"
-    assert records[0].metadata["status"] == "mcp_error"
-    assert records[0].metadata["error"] == "Tool not found"
+    assert records[0].source_id == "notion"
+    assert records[0].record_id == "notion-api-setup"
+    assert "NOTION_API_TOKEN" in records[0].text
+    assert records[0].metadata["status"] == "needs_api_token"

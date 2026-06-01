@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from memorycollector.integrations.base import IntegrationConnector, NullIntegrationConnector, connector_metadata
-from memorycollector.integrations.mcp_client import McpToolClient, mcp_client_from_environment
 
 
 class IntegrationRegistry:
@@ -26,27 +25,40 @@ class IntegrationRegistry:
         return [connector_metadata(connector) for connector in self.list()]
 
     @classmethod
-    def with_defaults(cls, *, mcp_clients: dict[str, McpToolClient] | None = None) -> "IntegrationRegistry":
-        from memorycollector.integrations.app_mcp import AppMcpIntegrationConnector
-        from memorycollector.integrations.app_profiles import list_app_memory_profiles
-        from memorycollector.integrations.github import GitHubIntegrationConnector
+    def with_defaults(cls) -> "IntegrationRegistry":
         from memorycollector.integrations.google_workspace import GmailGoogleWorkspaceConnector, GoogleCalendarWorkspaceConnector
+        from memorycollector.integrations.github import GitHubIntegrationConnector
+        from memorycollector.integrations.mcp import McpIntegrationConnector
+        from memorycollector.integrations.notion import NotionIntegrationConnector
 
-        client_map = mcp_clients or {}
-
-        def client_for(connector_id: str) -> McpToolClient | None:
-            return client_map.get(connector_id) or mcp_client_from_environment(connector_id)
-
-        app_connectors = []
-        for profile in list_app_memory_profiles():
-            if profile.connector_id == "gmail":
-                app_connectors.append(GmailGoogleWorkspaceConnector(mcp_client=client_for(profile.connector_id)))
-            elif profile.connector_id == "google_calendar":
-                app_connectors.append(GoogleCalendarWorkspaceConnector(mcp_client=client_for(profile.connector_id)))
-            else:
-                app_connectors.append(AppMcpIntegrationConnector(profile=profile, mcp_client=client_for(profile.connector_id)))
-
-        return cls([GitHubIntegrationConnector(mcp_client=client_for("github")), *app_connectors])
+        return cls(
+            [
+                GitHubIntegrationConnector(),
+                GmailGoogleWorkspaceConnector(),
+                GoogleCalendarWorkspaceConnector(),
+                McpIntegrationConnector(
+                    connector_id="slack",
+                    display_name="Slack",
+                    server_hint="Configure a Slack MCP server to collect durable workspace memory from channels, threads, and saved messages.",
+                ),
+                McpIntegrationConnector(
+                    connector_id="linkedin",
+                    display_name="LinkedIn",
+                    server_hint="Configure a LinkedIn MCP server to collect profile, network, posts, and career context with user authorization.",
+                ),
+                NotionIntegrationConnector(),
+                McpIntegrationConnector(
+                    connector_id="google_drive",
+                    display_name="Google Drive",
+                    server_hint="Configure a Google Drive MCP server to collect document and folder context selected by the user.",
+                ),
+                McpIntegrationConnector(
+                    connector_id="calendar",
+                    display_name="Calendar",
+                    server_hint="Configure a calendar MCP server to collect meetings, plans, deadlines, and recurring commitments.",
+                ),
+            ]
+        )
 
 
 DEFAULT_INTEGRATION_REGISTRY = IntegrationRegistry.with_defaults()

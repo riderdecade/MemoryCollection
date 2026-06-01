@@ -13,11 +13,13 @@ from urllib.parse import urlparse
 from memorycollector.automation.jobs import AutomationResponse
 from memorycollector.extraction import CollectionReport, collect_with_retries
 from memorycollector.models import ProviderId
-from memorycollector.provider_profiles import PROVIDER_URLS, get_provider_profile
+from memorycollector import provider_profiles as _provider_profiles
+from memorycollector.provider_profiles import get_provider_profile
 from memorycollector.question_packs import MemoryQuestion
 
 
 T = TypeVar("T")
+PROVIDER_URLS = _provider_profiles.PROVIDER_URLS
 
 
 class WebAutomationConnector:

@@ -22,5 +22,15 @@ def load_local_env(
     return _canonical.load_local_env(path=env_path, environ=environ if environ is not None else os.environ, override=override)
 
 
+def upsert_local_env_values(
+    values: MutableMapping[str, str] | dict[str, str],
+    *,
+    path: str | Path | None = None,
+    environ: MutableMapping[str, str] | None = None,
+) -> Path:
+    env_path = Path(path) if path is not None else DEFAULT_LOCAL_ENV_PATH
+    return _canonical.upsert_local_env_values(values, path=env_path, environ=environ if environ is not None else os.environ)
+
+
 def _parse_env_line(raw_line: str) -> tuple[str, str] | None:
     return _canonical._parse_env_line(raw_line)

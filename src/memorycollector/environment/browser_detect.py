@@ -10,6 +10,8 @@ from urllib.error import URLError
 from urllib.parse import urlparse
 from urllib.request import urlopen
 
+from memorycollector.provider_profiles import get_provider_profile
+
 
 @dataclass(frozen=True)
 class BrowserInfo:
@@ -158,10 +160,20 @@ def _host_matches(actual_hostname: str, expected_host: str) -> bool:
     return actual_hostname == expected_host or actual_hostname.endswith("." + expected_host)
 
 
+def _provider_host(provider_id: str) -> str:
+    explicit = PROVIDER_HOSTS.get(provider_id, "")
+    if explicit:
+        return explicit
+    try:
+        return (urlparse(get_provider_profile(provider_id).start_url).hostname or "").lower()
+    except KeyError:
+        return ""
+
+
 def _classify_url(provider_id: str, url: str) -> str:
     if not url:
         return "no_tab"
-    host = PROVIDER_HOSTS.get(provider_id, "")
+    host = _provider_host(provider_id)
     if host:
         actual = (urlparse(url).hostname or "").lower()
         if not _host_matches(actual, host):
@@ -191,7 +203,7 @@ def _classify_tabs_once(endpoint: str, provider_ids: list[str]) -> dict[str, str
     tabs = _fetch_tabs(endpoint)
     results: dict[str, str] = {}
     for provider_id in provider_ids:
-        host = PROVIDER_HOSTS.get(provider_id, "")
+        host = _provider_host(provider_id)
         matching = next((tab for tab in tabs if _tab_belongs_to_provider(tab, host)), None)
         if matching is None:
             results[provider_id] = "no_tab"

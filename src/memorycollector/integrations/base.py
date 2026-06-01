@@ -47,14 +47,16 @@ class NullIntegrationConnector:
 
 
 def connector_metadata(connector: IntegrationConnector) -> dict[str, object]:
-    metadata = {
+    payload = {
         "connector_id": connector.connector_id,
         "display_name": connector.display_name,
         "capabilities": list(connector.capabilities),
         "status": getattr(connector, "status", "available"),
         "notes": getattr(connector, "notes", ""),
     }
-    durable_memory_fields = getattr(connector, "durable_memory_fields", None)
-    if durable_memory_fields is not None:
-        metadata["durable_memory_fields"] = list(durable_memory_fields)
-    return metadata
+    credential_env_key = getattr(connector, "credential_env_key", "")
+    if credential_env_key:
+        payload["credential_env_key"] = credential_env_key
+        payload["credential_label"] = getattr(connector, "credential_label", credential_env_key)
+        payload["linkable"] = True
+    return payload

@@ -71,12 +71,27 @@ def build_capability_payload() -> dict[str, object]:
 
 def render_capabilities_text(payload: dict[str, object] | None = None) -> str:
     data = payload or build_capability_payload()
+    products = data.get("agent_products", [])
     lines = [
         f"{data['name']} capabilities",
         "MemoryCollector is an agent-mounted CLI/API toolkit. Start with: python -m memorycollector.cli capabilities --json",
-        "Agent products: " + ", ".join(product["id"] for product in data.get("agent_products", [])),
+        "Agent products: " + ", ".join(f"{product['id']}[{product['family']}/{product['mounting_mode']}]" for product in products),
         "",
+        "Agent bootstrap:",
     ]
+    if products:
+        for step in products[0].get("bootstrap_steps", []):
+            lines.append(f"- {step}")
+    lines.extend(
+        [
+            "",
+            "Workflow hints:",
+        ]
+    )
+    if products:
+        for hint in products[0].get("workflow_hints", []):
+            lines.append(f"- {hint}")
+    lines.append("")
     for capability in data["capabilities"]:  # type: ignore[index]
         lines.extend(
             [

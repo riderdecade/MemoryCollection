@@ -107,9 +107,13 @@ def test_cli_capabilities_outputs_agent_discovery_json(capsys):
     assert "migrate-fresh" in groups["web_llm_migration"]["commands"]
     assert "collect-integration" in groups["external_app_memory"]["commands"]
     agent_products = {product["id"]: product for product in payload["agent_products"]}
-    assert {"codex", "cursor", "claude_code", "hermes", "openclaw"}.issubset(agent_products)
+    assert {"codex", "cursor", "claude_code", "github_copilot", "hermes", "openclaw", "workbuddy", "domestic_workspace_agent"}.issubset(agent_products)
     assert agent_products["hermes"]["status"] == "adapter_ready"
     assert agent_products["openclaw"]["status"] == "adapter_ready"
+    assert agent_products["workbuddy"]["family"] == "domestic_workspace_agent"
+    assert agent_products["domestic_workspace_agent"]["mounting_mode"] == "repo_cli_workspace"
+    assert "bootstrap_steps" in agent_products["workbuddy"]
+    assert "workflow_hints" in agent_products["domestic_workspace_agent"]
 
 
 def test_cli_capabilities_outputs_readable_summary(capsys):
@@ -1433,6 +1437,86 @@ def test_cli_migrate_fresh_uses_cdp_pipeline_by_default_with_trace_log(tmp_path,
     assert source_question["details"]["question_id"] == "memory_index"
     assert events[-1]["stage"] == "finalize"
     assert events[-1]["status"] == "completed"
+
+
+def test_cli_migrate_fresh_covers_requested_cdp_provider_matrices(tmp_path, capsys, monkeypatch):
+    matrices = [
+        ("kimi", ["chatgpt", "gemini", "deepseek", "doubao"]),
+        ("chatgpt", ["gemini", "deepseek"]),
+        ("doubao", ["deepseek"]),
+    ]
+
+    for index, (source_provider, target_providers) in enumerate(matrices):
+        store_path = tmp_path / f"memory_store_{index}.json"
+        raw_dir = tmp_path / f"agent_runs_{index}"
+        calls = {"collected": None, "cdp_injected": [], "settings_imports": []}
+
+        class FakeOpenCliTransport:
+            pass
+
+        class FakeCdpAutomationConnector:
+            def __init__(self, endpoint: str, progress_callback=None):
+                self.endpoint = endpoint
+                self.progress_callback = progress_callback
+
+            def status(self) -> dict:
+                return {"ok": True, "endpoint": self.endpoint, "browser": "Chrome/1", "pages": []}
+
+            def collect_question_pack(self, provider_id: str, questions: list) -> list:
+                calls["collected"] = provider_id
+                if self.progress_callback:
+                    self.progress_callback(
+                        {"question_id": questions[0].id, "round": 1, "status": "completed", "detail": "accepted"}
+                    )
+                return _completed_responses(questions, f"CDP {provider_id} matrix answer with enough detail")
+
+            def inject_prompt(self, provider_id: str, prompt: str) -> dict:
+                calls["cdp_injected"].append((provider_id, prompt))
+                return {"ok": True, "provider_id": provider_id, "url": f"https://{provider_id}.test/new-chat"}
+
+            def extract_saved_memories_from_settings(self, provider_id: str) -> dict:
+                return {"ok": False, "provider_id": provider_id, "entries": [], "message": "settings export unavailable in matrix test"}
+
+            def inject_saved_memories_via_settings(self, provider_id: str, import_text: str) -> dict:
+                calls["settings_imports"].append((provider_id, import_text))
+                return {"ok": False, "provider_id": provider_id, "message": "settings import unavailable in matrix test"}
+
+        monkeypatch.setattr("memorycollector.cli.OpenCliTransport", FakeOpenCliTransport)
+        monkeypatch.setattr("memorycollector.cli.CdpAutomationConnector", FakeCdpAutomationConnector)
+
+        argv = [
+            "migrate-fresh",
+            "--store",
+            str(store_path),
+            "--source-provider",
+            source_provider,
+            "--raw-dir",
+            str(raw_dir),
+            "--transport",
+            "cdp",
+        ]
+        for target_provider in target_providers:
+            argv.extend(["--target-provider", target_provider])
+
+        exit_code = main(argv)
+        captured = capsys.readouterr()
+        snapshot = JsonSnapshotStore(store_path).list()[0]
+        pipeline_log_line = next(line for line in captured.out.splitlines() if line.startswith("pipeline_log="))
+        events = [json.loads(line) for line in Path(pipeline_log_line.split("=", 1)[1]).read_text(encoding="utf-8").splitlines()]
+
+        assert exit_code == 0
+        assert calls["collected"] == source_provider
+        assert [provider_id for provider_id, _prompt in calls["cdp_injected"]] == target_providers
+        assert snapshot.source_provider == source_provider
+        assert snapshot.metadata["transport"] == "cdp"
+        assert "transport=cdp\tok=true" in captured.out
+        for target_provider in target_providers:
+            assert ("prompt_build", "completed", target_provider) in {
+                (event["stage"], event["status"], event.get("provider_id")) for event in events
+            }
+            assert ("target_inject", "completed", target_provider) in {
+                (event["stage"], event["status"], event.get("provider_id")) for event in events
+            }
 
 
 def test_cli_migrate_fresh_trace_log_records_target_failure(tmp_path, capsys, monkeypatch):

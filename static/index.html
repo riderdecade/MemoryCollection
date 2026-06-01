@@ -9,83 +9,86 @@
   <body>
     <header class="topbar">
       <div>
-        <p class="eyebrow">Local Memory</p>
+        <p class="eyebrow">Local Memory Library</p>
         <h1>MemoryCollector</h1>
       </div>
       <div class="status-pill" id="apiStatus">Connecting</div>
     </header>
 
-    <section class="memory-library" id="memoryLibrary" aria-labelledby="memory-library-title">
-      <div class="panel-heading memory-library-heading">
-        <div>
-          <p class="eyebrow">Local Memory</p>
-          <h2 id="memory-library-title">Memory Library</h2>
-        </div>
-        <div class="memory-actions">
-          <button class="icon-button" id="refreshMemoryButton" type="button" title="Refresh memory library" aria-label="Refresh memory library">
+    <main class="memory-shell">
+      <section class="memory-library" id="memoryLibrary" aria-labelledby="memoryLibraryTitle">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">Library</p>
+            <h2 id="memoryLibraryTitle">Memory Library</h2>
+          </div>
+          <button class="icon-button" id="refreshMemoryLibraryButton" type="button" title="Refresh memory library" aria-label="Refresh memory library">
             <i data-lucide="refresh-cw"></i>
           </button>
         </div>
-      </div>
-
-      <div class="memory-toolbar">
-        <label>
-          <span>Source</span>
-          <select id="memorySourceFilter"></select>
-        </label>
-        <label>
-          <span>Store</span>
-          <select id="memoryStoreFilter">
-            <option value="">All stores</option>
-            <option value="snapshot">Web snapshots</option>
-            <option value="integration">External apps</option>
-          </select>
-        </label>
-        <label>
-          <span>Sort</span>
-          <select id="memorySortOrder">
-            <option value="updated_desc">Newest first</option>
-            <option value="updated_asc">Oldest first</option>
-          </select>
-        </label>
-      </div>
-
-      <div class="memory-layout">
-        <div class="memory-record-list" id="memoryRecordList"></div>
-        <form class="memory-editor" id="memoryEditorForm">
-          <div class="memory-editor-empty" id="memoryEditorEmpty">No memory selected</div>
-          <div class="memory-editor-fields" id="memoryEditorFields" hidden>
-            <div class="memory-editor-meta" id="memoryEditorMeta"></div>
+        <div class="memory-library-toolbar" aria-label="Memory library filters">
+          <label>
+            <span>Source</span>
+            <select id="memorySourceFilter">
+              <option value="all">All sources</option>
+            </select>
+          </label>
+          <label>
+            <span>Time</span>
+            <select id="memoryTimeFilter">
+              <option value="all">All time</option>
+              <option value="today">Today</option>
+              <option value="week">Last 7 days</option>
+              <option value="month">Last 30 days</option>
+              <option value="older">Older</option>
+            </select>
+          </label>
+          <label>
+            <span>Group</span>
+            <select id="memoryGroupMode">
+              <option value="source">Source</option>
+              <option value="time">Time</option>
+              <option value="none">None</option>
+            </select>
+          </label>
+          <label>
+            <span>Sort</span>
+            <select id="memorySortOrder">
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+            </select>
+          </label>
+          <div class="memory-record-count" id="memoryRecordCount" aria-live="polite"></div>
+        </div>
+        <div class="memory-layout">
+          <div id="memoryRecordList" class="memory-record-list"></div>
+          <form id="memoryEditorForm" class="memory-editor">
+            <div id="memoryEditorEmpty" class="memory-editor-empty">Select a memory record to edit.</div>
+            <input id="memoryEditorId" type="hidden" />
             <label>
               <span>Title</span>
-              <input id="memoryTitleInput" type="text" />
-            </label>
-            <label>
-              <span>Tags</span>
-              <input id="memoryTagsInput" type="text" placeholder="project, preference, email" />
+              <input id="memoryEditorTitle" type="text" />
             </label>
             <label>
               <span>Summary</span>
-              <textarea id="memorySummaryInput" rows="3"></textarea>
+              <textarea id="memoryEditorSummary" rows="3"></textarea>
             </label>
             <label>
-              <span>Memory Text</span>
-              <textarea id="memoryTextInput" rows="10"></textarea>
+              <span>Text</span>
+              <textarea id="memoryEditorText" rows="14"></textarea>
             </label>
-            <div class="memory-editor-actions">
-              <button class="primary-button" type="submit">
-                <i data-lucide="save"></i>
-                <span>Save Memory</span>
-              </button>
-              <button class="danger-button" id="deleteMemoryButton" type="button">
-                <i data-lucide="trash-2"></i>
-                <span>Delete Memory</span>
-              </button>
+            <label>
+              <span>Tags</span>
+              <input id="memoryEditorTags" type="text" placeholder="tag1, tag2" />
+            </label>
+            <div class="memory-actions">
+              <button class="primary-button" type="submit">Save Record</button>
+              <button class="secondary-button" id="deleteMemoryRecordButton" type="button">Delete Record</button>
             </div>
-          </div>
-        </form>
-      </div>
-    </section>
+          </form>
+        </div>
+      </section>
+    </main>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 

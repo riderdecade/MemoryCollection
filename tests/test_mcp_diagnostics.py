@@ -49,6 +49,34 @@ def test_probe_integration_reports_google_oauth_configured_without_mcp_command()
     assert result.auth_token_env == "MEMORYCOLLECTOR_GOOGLE_REFRESH_TOKEN"
 
 
+def test_probe_integration_reports_authenticated_notion_api_token(monkeypatch):
+    class FakeNotionAuthResult:
+        configured = True
+        authenticated = True
+        status = "authenticated"
+        detail = "Authenticated with Notion API token."
+        token_env = "NOTION_API_TOKEN"
+        workspace_name = "Memory Workspace"
+        workspace_id = "workspace-1"
+        bot_name = "MemoryCollector"
+
+    monkeypatch.setattr(
+        "memorycollector.integrations.diagnostics.probe_notion_api_connection",
+        lambda **kwargs: FakeNotionAuthResult(),
+        raising=False,
+    )
+
+    result = probe_integration_connector("notion", environ={"NOTION_API_TOKEN": "secret-token"})
+
+    assert result.connector_id == "notion"
+    assert result.status == "authenticated"
+    assert result.configured is True
+    assert result.compatible is True
+    assert result.server_reachable is False
+    assert result.auth_status == "authenticated"
+    assert result.auth_token_env == "NOTION_API_TOKEN"
+
+
 def test_probe_integration_reports_compatible_for_matching_app_tool():
     def fake_runner(command, **kwargs):
         return subprocess.CompletedProcess(command, 0, stdout=_tools_stdout(["gmail.search_memory"]), stderr="")

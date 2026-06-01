@@ -10,13 +10,20 @@ def test_static_ui_exposes_memory_library_workspace():
     styles = (ROOT / "static" / "styles.css").read_text(encoding="utf-8")
 
     assert "memoryLibrary" in index
+    assert "memorySourceFilter" in index
+    assert "memoryTimeFilter" in index
+    assert "memoryGroupMode" in index
     assert "memoryRecordList" in index
     assert "memoryEditorForm" in index
     assert "loadMemoryRecords" in script
+    assert "renderMemoryRecordGroups" in script
+    assert "filterMemoryRecords" in script
     assert "saveMemoryRecord" in script
     assert "deleteMemoryRecord" in script
     assert "/api/memory-library/records" in script
     assert ".memory-layout" in styles
+    assert ".memory-library-toolbar" in styles
+    assert ".memory-record-group" in styles
     assert ".memory-record-row" in styles
 
 

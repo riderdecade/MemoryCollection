@@ -7,6 +7,7 @@ import subprocess
 
 from memorycollector.integrations.app_profiles import APP_MEMORY_PROFILES
 from memorycollector.integrations.github import probe_github_account_connection
+from memorycollector.integrations.notion import probe_notion_api_connection
 from memorycollector.integrations.mcp_client import probe_mcp_tools, _command_env_key, _split_command
 from memorycollector.local_env import load_local_env
 
@@ -28,6 +29,7 @@ GITHUB_OFFICIAL_EXPECTED_TOOLS = (
 )
 
 GOOGLE_WORKSPACE_CONNECTORS = {"gmail", "google_calendar"}
+TOKEN_FIRST_CONNECTORS = {"notion"}
 
 
 @dataclass(frozen=True)
@@ -94,6 +96,32 @@ def probe_integration_connector(
     toolsets = _expected_toolsets(connector_id)
     default_expected_tools = toolsets[0] if toolsets else ()
     auth_kwargs = _auth_kwargs(connector_id=connector_id, environ=env)
+    if connector_id in TOKEN_FIRST_CONNECTORS and auth_kwargs.get("auth_status") == "authenticated":
+        return IntegrationProbeResult(
+            connector_id=connector_id,
+            configured=True,
+            server_reachable=False,
+            compatible=True,
+            status=str(auth_kwargs.get("auth_status") or "authenticated"),
+            detail=str(auth_kwargs.get("auth_detail") or "Authenticated token is configured."),
+            command_env=command_env,
+            legacy_command_env=legacy_command_env,
+            expected_tools=(),
+            **auth_kwargs,
+        )
+    if connector_id in TOKEN_FIRST_CONNECTORS and auth_kwargs.get("auth_status") == "auth_error":
+        return IntegrationProbeResult(
+            connector_id=connector_id,
+            configured=True,
+            server_reachable=False,
+            compatible=False,
+            status="auth_error",
+            detail=str(auth_kwargs.get("auth_detail") or "Token authentication failed."),
+            command_env=command_env,
+            legacy_command_env=legacy_command_env,
+            expected_tools=(),
+            **auth_kwargs,
+        )
     if not command_text:
         if connector_id in GOOGLE_WORKSPACE_CONNECTORS and auth_kwargs.get("auth_status") == "configured":
             return IntegrationProbeResult(
@@ -193,6 +221,17 @@ def _command_preview(command: list[str]) -> str:
 def _auth_kwargs(*, connector_id: str, environ: Mapping[str, str]) -> dict[str, object]:
     if connector_id in GOOGLE_WORKSPACE_CONNECTORS:
         return _google_oauth_kwargs(connector_id=connector_id, environ=environ)
+    if connector_id == "notion":
+        result = probe_notion_api_connection(environ=environ)
+        return {
+            "auth_status": result.status,
+            "auth_detail": result.detail,
+            "auth_account_login": result.bot_name,
+            "auth_account_name": result.workspace_name,
+            "auth_account_url": "",
+            "auth_scopes": (),
+            "auth_token_env": result.token_env,
+        }
     if connector_id != "github":
         return {}
     auth_result = probe_github_account_connection(environ=environ)
