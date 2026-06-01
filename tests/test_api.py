@@ -363,8 +363,12 @@ def test_integrations_endpoint_lists_mcp_ready_connectors(tmp_path):
     assert "notion" in connector_ids
     github = next(connector for connector in payload["integrations"] if connector["connector_id"] == "github")
     assert "mcp_ready" in github["capabilities"]
+    assert github["setup_guide_path"] == "linked_apps/github.md"
+    assert github["setup_guide_path_zh"] == "linked_apps/github.zh-CN.md"
     notion = next(connector for connector in payload["integrations"] if connector["connector_id"] == "notion")
     assert notion["credential_env_key"] == "NOTION_API_TOKEN"
+    assert notion["setup_guide_path"] == "linked_apps/notion.md"
+    assert notion["setup_guide_path_zh"] == "linked_apps/notion.zh-CN.md"
 
 
 def test_integration_collect_endpoint_returns_records(tmp_path, monkeypatch):

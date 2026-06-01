@@ -60,7 +60,33 @@ python -m memorycollector.cli memory-records --store data/memory_store.json
 
 Do not default to a fresh Playwright-managed browser profile for provider login flows. A visible debug Chrome lets the user complete login, CAPTCHA, MFA, and suspicious-device checks manually, then lets the agent continue through CDP.
 
-External app/MCP memory is separate from web LLM migration. Use `integrations` and `collect-integration --save` for GitHub, Gmail, Google Calendar, Google Drive, Notion, Slack, Microsoft Teams, Outlook Mail, LinkedIn, Jira, and Linear records. Saved records go to `data/integration_memory_store.json` with source ids, timestamps, provenance, and conflict-safe upserts. Do not ask for tokens in chat; MCP credentials must stay in the user-configured MCP server or local environment.
+External app/MCP memory is separate from web LLM migration. **Prefer `collect-memory` over `collect-integration`** for GitHub, Notion, and any connector that supports it. `collect-memory` produces a single polished, consolidated record per query with auto-generated title, tags, summary, and structured markdown content — ready for both agent and human reading. `collect-integration` returns raw per-page/per-repo records and is intended for debugging or audit purposes.
+
+Saved records go to `data/integration_memory_store.json` with source ids, timestamps, provenance, and conflict-safe upserts. Each query produces a unique `record_id` so different queries never overwrite each other. Old raw records for the same source are automatically cleaned up when a consolidated record is saved. Do not ask for tokens in chat; MCP credentials must stay in the user-configured MCP server or local environment.
+
+External app memory extraction workflow:
+
+```powershell
+# List available connectors and check token configuration
+python -m memorycollector.cli integrations
+python -m memorycollector.cli probe-integration --connector notion
+
+# Extract consolidated, polished memory for a specific query
+python -m memorycollector.cli collect-memory --connector notion --query 找实习 --save
+python -m memorycollector.cli collect-memory --connector notion --query 申请季 --save
+python -m memorycollector.cli collect-memory --connector github --query <project-name> --save
+
+# Inspect raw records for debugging (optional)
+python -m memorycollector.cli collect-integration --connector notion --query 找实习 --no-save
+```
+
+Each `collect-memory` run produces a record with:
+- **Descriptive title** derived from source content and query
+- **Auto-extracted tags** from content keywords, database fields, and repository metadata
+- **Human-readable summary** with source overview
+- **Collection timestamp** as `created_at` (current time); original source timestamps embedded inline
+- **Deep content extraction**: all Notion page blocks (recursive, max 6 levels), database rows with full properties and block content, GitHub file trees and commit history
+- **Content polishing**: template/boilerplate lines automatically detected and filtered, empty UI elements removed, raw timestamps formatted
 
 Preferred workflow:
 

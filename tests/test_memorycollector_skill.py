@@ -109,3 +109,26 @@ def test_readmes_document_fresh_setup_contract():
     assert "USER_ACTION_REQUIRED" in readme_zh
     assert "memory-records" in readme
     assert "memory-records" in readme_zh
+
+
+def test_agent_guides_point_to_linked_app_setup_guides():
+    paths = [
+        ROOT / "AGENTS.md",
+        ROOT / "skills" / "memorycollector-skill" / "SKILL.md",
+    ]
+
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        assert "linked_apps/github.md" in text
+        assert "linked_apps/notion.md" in text
+        assert "must not ask the user to paste secrets into chat" in text
+
+
+def test_linked_app_guide_index_and_templates_exist():
+    for path in [
+        ROOT / "linked_apps" / "README.md",
+        ROOT / "linked_apps" / "README.zh-CN.md",
+        ROOT / "linked_apps" / "_template.md",
+        ROOT / "linked_apps" / "_template.zh-CN.md",
+    ]:
+        assert path.exists(), str(path)

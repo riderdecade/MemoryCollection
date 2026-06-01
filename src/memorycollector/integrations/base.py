@@ -54,6 +54,15 @@ def connector_metadata(connector: IntegrationConnector) -> dict[str, object]:
         "status": getattr(connector, "status", "available"),
         "notes": getattr(connector, "notes", ""),
     }
+    setup_kind = getattr(connector, "setup_kind", "")
+    if setup_kind:
+        payload["setup_kind"] = setup_kind
+    setup_guide_path = getattr(connector, "setup_guide_path", "")
+    if setup_guide_path:
+        payload["setup_guide_path"] = setup_guide_path
+    setup_guide_path_zh = getattr(connector, "setup_guide_path_zh", "")
+    if setup_guide_path_zh:
+        payload["setup_guide_path_zh"] = setup_guide_path_zh
     credential_env_key = getattr(connector, "credential_env_key", "")
     if credential_env_key:
         payload["credential_env_key"] = credential_env_key

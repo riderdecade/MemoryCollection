@@ -107,6 +107,8 @@ python -m memorycollector.cli collect-integration --connector gmail --query "dur
 
 Default connectors include GitHub, Gmail, Google Calendar, Google Drive, Notion, Slack, Microsoft Teams, Outlook Mail, LinkedIn, Jira, and Linear. Saved records go to `data/integration_memory_store.json` with source id, record id, timestamps, source type, provenance, title, text, URL, and metadata. If no MCP server is configured, app connectors return setup/status records. Do not ask for tokens in chat; MCP credentials must stay in the user-configured server or local environment.
 
+For token-backed connectors, the canonical setup guides live under `linked_apps/`. Use `linked_apps/github.md` or `linked_apps/notion.md` before explaining how a user should obtain credentials. Agents must not ask the user to paste secrets into chat. Route users to `local.env` or the existing `/api/integrations/{connector_id}/link` path for local secret storage.
+
 ## User Intervention Protocol
 
 When the workflow cannot continue without the user, stop and send a clear `USER_ACTION_REQUIRED` message. Include what the user must do, where to do it, why agent automation cannot safely do it, and how to continue after the user finishes.

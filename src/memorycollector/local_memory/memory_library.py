@@ -161,8 +161,19 @@ def _record_from_snapshot(snapshot: MemorySnapshot) -> MemoryLibraryRecord:
 
 def _record_from_integration(record: IntegrationMemoryRecord) -> MemoryLibraryRecord:
     metadata = dict(record.metadata)
-    tags = metadata.get("tags")
-    summary = str(metadata.get("summary") or _first_line(record.text))
+    tags = metadata.get("tags", [])
+    # Prefer metadata.summary; fall back to first meaningful line of text
+    summary = str(metadata.get("summary") or "")
+    if not summary:
+        # Skip heading lines (#, ##) and metadata-table lines when deriving summary
+        for line in record.text.split("\n"):
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or stripped.startswith("|") or stripped.startswith(">"):
+                continue
+            summary = stripped
+            break
+    if not summary:
+        summary = record.title
     return MemoryLibraryRecord(
         memory_id=f"integration:{record.memory_id}",
         store="integration",

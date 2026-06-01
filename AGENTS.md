@@ -23,6 +23,8 @@ Primary scenario:
 
 Secondary scenario: collect external app/MCP memory records without touching the web LLM migration pipeline. Use `python -m memorycollector.cli integrations` to list GitHub, Gmail, Google Calendar, Google Drive, Notion, Slack, Microsoft Teams, Outlook Mail, LinkedIn, Jira, and Linear connectors. Use `collect-integration --save` to persist normalized records in `data/integration_memory_store.json` with source id, timestamps, provenance, and conflict-safe IDs. If an MCP server is not configured, app connectors return setup records instead of fabricating data.
 
+For token-backed connectors, the canonical user-facing setup docs live under `linked_apps/`. Start with `linked_apps/README.md`, then use `linked_apps/github.md` or `linked_apps/notion.md` when the connector is unconfigured or the user asks how to obtain the API credential. Agents must not ask the user to paste secrets into chat. Direct the user to `local.env` or the existing `/api/integrations/{connector_id}/link` path instead.
+
 Minimum machine setup before an agent starts:
 
 - Windows, macOS, or Linux machine with Python `3.11+`

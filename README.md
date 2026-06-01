@@ -193,6 +193,8 @@ python -m memorycollector.cli collect-integration --connector notion --query 申
 
 GitHub and Notion support local credential management through the repository-local `local.env` file. GitHub uses `GITHUB_PERSONAL_ACCESS_TOKEN`; Notion uses `NOTION_API_TOKEN`. Do not commit this file. With a GitHub token, project queries such as `finchat` are resolved against the authenticated user's repositories first, then fall back to public GitHub search.
 
+Linked-app setup guides live outside the internal `docs/` tree so both users and mounted agents can find them from the repo root. Start with `linked_apps/README.md`, then use `linked_apps/github.md` or `linked_apps/notion.md` for concrete token setup steps. The same guide paths are intended to be surfaced by connector metadata through `/api/integrations`.
+
 Future connectors should implement the `IntegrationConnector` boundary, return normalized records, and stay independent from web LLM browser automation. Slack, LinkedIn, Notion, Google Drive, and Calendar remain part of the default external-app surface even when a connector starts as an MCP-ready scaffold.
 
 ## Architecture

@@ -66,6 +66,41 @@ class JsonIntegrationMemoryStore:
         self._write(list(existing.values()))
         return normalized
 
+    def upsert_consolidated_record(
+        self,
+        record: IntegrationRecord,
+        *,
+        collected_at: str | None = None,
+        remove_raw: bool = False,
+    ) -> IntegrationMemoryRecord:
+        """Upsert a single consolidated memory record. By default, existing records are
+        **preserved** — nothing is ever deleted automatically.
+
+        When *remove_raw* is explicitly set to True, existing records for the same ``source_id``
+        whose ``source_type`` does **not** end with ``_consolidated_memory`` are removed.
+        Consolidated records for different queries (different ``memory_id``) are always preserved.
+        """
+        existing = self.list_records()
+        kept: list[IntegrationMemoryRecord] = []
+        for rec in existing:
+            if rec.source_id != record.source_id:
+                kept.append(rec)
+                continue
+            if remove_raw and not rec.source_type.endswith("_consolidated_memory"):
+                continue
+            kept.append(rec)
+        normalized = normalize_integration_record(record, collected_at=collected_at)
+        replaced = False
+        for index, rec in enumerate(kept):
+            if rec.memory_id == normalized.memory_id:
+                kept[index] = normalized
+                replaced = True
+                break
+        if not replaced:
+            kept.append(normalized)
+        self._write(kept)
+        return normalized
+
     def list_records(self, *, source_id: str | None = None) -> list[IntegrationMemoryRecord]:
         records = self._load()
         if source_id:

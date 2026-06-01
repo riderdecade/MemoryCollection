@@ -77,6 +77,13 @@ def build_parser() -> argparse.ArgumentParser:
     collect_integration.add_argument("--no-save", action="store_false", dest="save", help="Print collected records without persisting them.")
     collect_integration.add_argument("--integration-store", default=str(DEFAULT_INTEGRATION_STORE_PATH))
 
+    collect_memory = subparsers.add_parser("collect-memory")
+    collect_memory.add_argument("--connector", required=True)
+    collect_memory.add_argument("--query")
+    collect_memory.add_argument("--save", action="store_true", default=True, help="Persist the consolidated memory record to the local integration memory store.")
+    collect_memory.add_argument("--no-save", action="store_false", dest="save", help="Print the consolidated memory record without persisting it.")
+    collect_memory.add_argument("--integration-store", default=str(DEFAULT_INTEGRATION_STORE_PATH))
+
     probe_integration = subparsers.add_parser("probe-integration")
     probe_integration.add_argument("--connector", required=True)
 
@@ -218,6 +225,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
+    # Ensure UTF-8 stdout on Windows so Unicode characters (emoji, CJK) don't
+    # crash with "gbk codec can't encode character" when printing record text.
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
     try:
         if args.command == "capabilities":
             payload = build_capability_payload()
@@ -259,6 +273,28 @@ def main(argv: list[str] | None = None) -> int:
                 saved_records = JsonIntegrationMemoryStore(args.integration_store).upsert_records(records)
                 print(f"integration_store={args.integration_store}")
                 print(f"saved_count={len(saved_records)}")
+            return 0
+
+        if args.command == "collect-memory":
+            connector = DEFAULT_INTEGRATION_REGISTRY.get(args.connector)
+            if not hasattr(connector, "consolidate_memory"):
+                print(f"connector_id={args.connector}")
+                print("error=consolidate_memory not supported for this connector")
+                return 1
+            record = connector.consolidate_memory(query=args.query)
+            print(f"connector_id={args.connector}")
+            print(f"record_id={record.record_id}")
+            print(f"title={record.title}")
+            print(f"created_at={record.created_at}")
+            print(f"source_count={record.metadata.get('record_count', 0)}")
+            print("---")
+            print(record.text)
+            if args.save:
+                store = JsonIntegrationMemoryStore(args.integration_store)
+                saved = store.upsert_consolidated_record(record)
+                print(f"integration_store={args.integration_store}")
+                print(f"saved_memory_id={saved.memory_id}")
+                print(f"saved_count=1")
             return 0
 
         if args.command == "probe-integration":

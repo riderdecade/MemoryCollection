@@ -194,6 +194,8 @@ python -m memorycollector.cli collect-integration --connector notion --query 申
 
 GitHub 和 Notion 凭证保存在仓库本地 `local.env` 中。GitHub 使用 `GITHUB_PERSONAL_ACCESS_TOKEN`，Notion 使用 `NOTION_API_TOKEN`。不要提交这个文件。有 GitHub token 时，`finchat` 这类项目 query 会优先在 authenticated user 的仓库里搜索，再退回 GitHub public search。
 
+linked app 的 setup 指南故意放在仓库根下，而不是内部 `docs/` 树里，这样用户和挂载 agent 都能直接找到。入口从 `linked_apps/README.zh-CN.md` 开始，GitHub 和 Notion 的具体步骤分别在 `linked_apps/github.zh-CN.md` 和 `linked_apps/notion.zh-CN.md`。这些路径也应该通过 `/api/integrations` 的 connector metadata 暴露出来。
+
 未来 connector 应实现 `IntegrationConnector` 边界，返回标准化 `IntegrationRecord`，并与 Web LLM 页面自动化保持独立。Slack、LinkedIn、Notion、Google Drive 和 Calendar 仍属于默认 external-app surface，即使某些 connector 目前只是 MCP-ready scaffold。
 
 ## 架构

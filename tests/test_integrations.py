@@ -54,6 +54,10 @@ def test_default_registry_exposes_github_mcp_ready_connector():
 
     assert connector.display_name == "GitHub"
     assert "mcp_ready" in connector.capabilities
+    metadata = {item["connector_id"]: item for item in registry.list_metadata()}
+    assert metadata["github"]["setup_kind"] == "token"
+    assert metadata["github"]["setup_guide_path"] == "linked_apps/github.md"
+    assert metadata["github"]["setup_guide_path_zh"] == "linked_apps/github.zh-CN.md"
 
 
 def test_default_registry_exposes_real_notion_connector_and_other_mcp_scaffolds():
@@ -69,6 +73,9 @@ def test_default_registry_exposes_real_notion_connector_and_other_mcp_scaffolds(
     metadata = {item["connector_id"]: item for item in registry.list_metadata()}
     assert metadata["notion"]["status"] == "available"
     assert metadata["notion"]["credential_env_key"] == "NOTION_API_TOKEN"
+    assert metadata["notion"]["setup_kind"] == "token"
+    assert metadata["notion"]["setup_guide_path"] == "linked_apps/notion.md"
+    assert metadata["notion"]["setup_guide_path_zh"] == "linked_apps/notion.zh-CN.md"
 
 
 def test_mcp_integration_connector_returns_configuration_stub_record():
@@ -205,3 +212,21 @@ def test_notion_connector_returns_setup_record_when_token_missing():
     assert records[0].record_id == "notion-api-setup"
     assert "NOTION_API_TOKEN" in records[0].text
     assert records[0].metadata["status"] == "needs_api_token"
+
+
+def test_linked_app_guides_exist_for_current_token_backed_connectors():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+
+    for relative_path in [
+        "linked_apps/README.md",
+        "linked_apps/README.zh-CN.md",
+        "linked_apps/github.md",
+        "linked_apps/github.zh-CN.md",
+        "linked_apps/notion.md",
+        "linked_apps/notion.zh-CN.md",
+        "linked_apps/_template.md",
+        "linked_apps/_template.zh-CN.md",
+    ]:
+        assert (root / relative_path).exists(), relative_path
