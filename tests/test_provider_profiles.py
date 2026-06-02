@@ -15,7 +15,7 @@ def test_provider_profiles_include_verified_and_scaffold_web_models():
     assert profiles["kimi"].automation_status == "verified"
     assert profiles["qwen"].automation_status == "experimental"
     assert profiles["doubao"].automation_status == "verified"
-    assert profiles["grok"].automation_status == "scaffold"
+    assert profiles["grok"].automation_status == "verified"
 
 
 def test_domestic_web_models_are_bidirectional_migration_profiles():
@@ -49,7 +49,31 @@ def test_provider_profile_exposes_workflow_capabilities_and_onboarding_steps():
 def test_claude_profile_uses_streaming_attribute_for_assistant_responses():
     claude = get_provider_profile("claude")
 
-    assert claude.assistant_selectors == ("div[data-is-streaming]",)
+    # Claude uses ProseMirror contenteditable input; assistant detection
+    # starts with the streaming marker and falls back to generic patterns.
+    assert "div[data-is-streaming]" in claude.assistant_selectors
+    assert "div.ProseMirror" in claude.input_selectors
+    assert claude.automation_status == "experimental"
+
+
+def test_grok_profile_upgraded_from_scaffold_with_proper_selectors():
+    grok = get_provider_profile("grok")
+
+    assert grok.automation_status == "verified"
+    assert grok.start_url == "https://grok.com/"
+    # Grok now uses ProseMirror contenteditable div (not textarea)
+    assert "div.ProseMirror" in grok.input_selectors
+    assert "[contenteditable='true']" in grok.input_selectors
+    # Send button
+    assert grok.send_selectors
+    assert any("submit" in s for s in grok.send_selectors)
+    # New chat selectors
+    assert grok.new_chat_selectors
+    assert any("new" in s.lower() for s in grok.new_chat_selectors)
+    # Question pack auto-generated
+    pack = get_question_pack("grok", "full_memory")
+    assert pack.provider_id == "grok"
+    assert len(pack.questions) >= 6
 
 
 def test_generic_question_pack_is_available_for_scaffold_provider():

@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 
 ProviderId = str
-CaptureMethod = Literal["manual_paste", "web_automation"]
+CaptureMethod = Literal["manual_paste", "web_automation", "cdp_automation"]
 
 DEFAULT_MEMORY_QUESTION = (
     "请只列出你已经保存/记住的关于我的长期记忆或个性化信息（如果为空就写 EMPTY 并说明你检查过哪些入口）。"

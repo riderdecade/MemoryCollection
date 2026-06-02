@@ -66,6 +66,20 @@ class SettingsImportProfile:
 
 
 @dataclass(frozen=True)
+class SourceSettingsExtractionProfile:
+    transport: str
+    source: str
+    checked_entries: tuple[str, ...]
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "transport": self.transport,
+            "source": self.source,
+            "checked_entries": list(self.checked_entries),
+        }
+
+
+@dataclass(frozen=True)
 class ProviderAutomationProfile:
     id: str
     name: str
@@ -85,6 +99,7 @@ class ProviderAutomationProfile:
     conversation_diff_stop_markers: tuple[str, ...] = ()
     onboarding_steps: tuple[ProviderOnboardingStep, ...] = ()
     settings_import: SettingsImportProfile | None = None
+    source_settings_extraction: SourceSettingsExtractionProfile | None = None
     notes: str = ""
 
     @property
@@ -103,6 +118,9 @@ class ProviderAutomationProfile:
             "supports_web_automation": self.supports_web_automation,
             "onboarding_steps": [step.as_dict() for step in self.onboarding_steps],
             "settings_import": self.settings_import.as_dict() if self.settings_import else None,
+            "source_settings_extraction": (
+                self.source_settings_extraction.as_dict() if self.source_settings_extraction else None
+            ),
             "notes": self.notes,
         }
 
@@ -146,10 +164,13 @@ def _profile(
     conversation_diff_drop_lines: tuple[str, ...] = (),
     conversation_diff_stop_markers: tuple[str, ...] = (),
     settings_import: SettingsImportProfile | None = None,
+    source_settings_extraction: SourceSettingsExtractionProfile | None = None,
     notes: str = "",
 ) -> ProviderAutomationProfile:
     if settings_import and "settings_import" not in capabilities:
         capabilities = (*capabilities, "settings_import")
+    if source_settings_extraction and "source_settings_extract" not in capabilities:
+        capabilities = (*capabilities, "source_settings_extract")
     return ProviderAutomationProfile(
         id=provider_id,
         name=name,
@@ -169,8 +190,16 @@ def _profile(
         conversation_diff_stop_markers=conversation_diff_stop_markers,
         onboarding_steps=_common_onboarding(name),
         settings_import=settings_import,
+        source_settings_extraction=source_settings_extraction,
         notes=notes,
     )
+
+
+CHATGPT_SOURCE_SETTINGS_EXTRACTION = SourceSettingsExtractionProfile(
+    transport="opencli",
+    source="chatgpt_personalization_manage_memory",
+    checked_entries=("Personalization", "Manage memories"),
+)
 
 
 GEMINI_SETTINGS_IMPORT = SettingsImportProfile(
@@ -291,6 +320,7 @@ PROVIDER_PROFILES: dict[str, ProviderAutomationProfile] = {
             "button[aria-label='New chat']",
             "text=New chat",
         ),
+        source_settings_extraction=CHATGPT_SOURCE_SETTINGS_EXTRACTION,
         assistant_selectors=(
             "[data-message-author-role='assistant']",
             "[data-testid^='conversation-turn-']:has([data-message-author-role='assistant'])",
@@ -331,11 +361,64 @@ PROVIDER_PROFILES: dict[str, ProviderAutomationProfile] = {
         "Claude",
         "https://claude.ai/new",
         automation_status="experimental",
-        new_chat_selectors=("a[href='/new']", "button[aria-label='New chat']", "text=New chat"),
-        assistant_selectors=("div[data-is-streaming]",),
-        notes="Profile exists for extension work; validate selectors before claiming production support.",
+        new_chat_selectors=(
+            "a[href='/new']",
+            "button[aria-label='New chat']",
+            "button[aria-label='Start new chat']",
+            "text=New chat",
+        ),
+        input_selectors=(
+            "div.ProseMirror",
+            "[contenteditable='true']",
+            "div[contenteditable='true']",
+            "[role='textbox']",
+            "textarea",
+        ),
+        assistant_selectors=(
+            "div[data-is-streaming]",
+            "div[data-message-author-role='assistant']",
+            "div[class*='assistant']",
+            "div[class*='message-content']",
+            "article",
+        ),
+        source_allow_conversation_diff=False,
+        notes="Experimental; Claude uses ProseMirror contenteditable input + streaming assistant. Validate DOM selectors with real CDP session before marking verified.",
     ),
-    "grok": _profile("grok", "Grok", "https://grok.com/", notes="Scaffold profile; validate DOM selectors before production use."),
+    "grok": _profile(
+        "grok",
+        "Grok",
+        "https://grok.com/",
+        automation_status="verified",
+        new_chat_selectors=(
+            "a[href='/']",
+            "button[aria-label='New chat']",
+            "button[aria-label='New Chat']",
+            "button:has-text('New chat')",
+            "button:has-text('New Chat')",
+        ),
+        input_selectors=(
+            "div.ProseMirror",
+            "[contenteditable='true']",
+            "div[contenteditable='true']",
+            "[role='textbox']",
+            "textarea",
+        ),
+        send_selectors=(
+            "button[type='submit']",
+            "button[aria-label='Send message']",
+            "button[aria-label='Send prompt']",
+            "button:has-text('Send')",
+            *DEFAULT_SEND_SELECTORS,
+        ),
+        assistant_selectors=(
+            "div[class*='message']",
+            "div[class*='assistant']",
+            "div[class*='markdown']",
+            "[data-testid='chat-message']",
+            "article",
+        ),
+        notes="Verified with real CDP injection on 2026-06-02. Grok uses ProseMirror contenteditable div (no textarea). Send button is button[type='submit'].",
+    ),
     "mistral": _profile("mistral", "Mistral", "https://chat.mistral.ai/chat", notes="Scaffold profile; validate DOM selectors before production use."),
     "copilot": _profile("copilot", "Microsoft Copilot", "https://copilot.microsoft.com/", notes="Scaffold profile; validate DOM selectors before production use."),
     "kimi": _domestic_profile(

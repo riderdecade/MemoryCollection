@@ -380,6 +380,13 @@ QUESTION_PACKS: dict[ProviderId, QuestionPack] = {
         version=QUESTION_PACK_VERSION,
         questions=COMMON_QUESTIONS,
     ),
+    "grok": QuestionPack(
+        id="full_memory",
+        provider_id="grok",
+        title="Grok full memory sweep",
+        version=QUESTION_PACK_VERSION,
+        questions=COMMON_QUESTIONS,
+    ),
     "deepseek": QuestionPack(
         id="full_memory",
         provider_id="deepseek",

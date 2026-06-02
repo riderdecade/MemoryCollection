@@ -19,7 +19,6 @@ from memorycollector.connectors.cdp import DEFAULT_CDP_ENDPOINT, CdpAutomationCo
 from memorycollector.agent_tasks import build_agent_task
 from memorycollector.captures import render_capture_markdown
 from memorycollector.connectors.registry import get_connector, list_providers
-from memorycollector.connectors.web import WebAutomationConnector
 from memorycollector.extraction import CollectionReport, coerce_collection_report
 from memorycollector.freshness import validate_fresh_snapshot_for_run, validate_snapshots_are_latest_in_store
 from memorycollector.integration_memory import JsonIntegrationMemoryStore
@@ -29,16 +28,6 @@ from memorycollector.memory_normalization import build_pure_memory_bundle, rende
 from memorycollector.memory_backends import FullSnapshotMemoryBackend
 from memorycollector.models import CaptureRequest
 from memorycollector.onboarding import build_onboarding_checklist
-from memorycollector.orchestration.collect_and_inject import (
-    DEFAULT_PROFILE_DIR,
-    DEFAULT_STORE_PATH,
-    build_prompt_from_snapshots,
-    collect_snapshot,
-    inject_snapshots,
-    load_snapshots,
-    migrate_memory,
-    open_browser,
-)
 from memorycollector.pipeline import PipelineEventLogger
 from memorycollector.question_packs import get_question_pack, list_question_packs
 from memorycollector.storage import JsonSnapshotStore
@@ -54,9 +43,11 @@ from memorycollector.verification import (
     verify_snapshot_artifacts,
     verify_snapshot_freshness,
 )
+from memorycollector.web_llm.provider_profiles import get_provider_profile
 
 
-DEFAULT_INTEGRATION_STORE_PATH = Path(DEFAULT_STORE_PATH).with_name("integration_memory_store.json")
+DEFAULT_STORE_PATH = Path("data/memory_store.json")
+DEFAULT_INTEGRATION_STORE_PATH = DEFAULT_STORE_PATH.with_name("integration_memory_store.json")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -105,30 +96,14 @@ def build_parser() -> argparse.ArgumentParser:
     memory_records.add_argument("--source-provider")
     memory_records.add_argument("--snapshot-id")
 
-    open_browser_parser = subparsers.add_parser("open-browser")
-    open_browser_parser.add_argument("--provider", required=True)
-    open_browser_parser.add_argument("--profile-dir", default=str(DEFAULT_PROFILE_DIR))
-
-    collect = subparsers.add_parser("collect")
-    collect.add_argument("--store", default=str(DEFAULT_STORE_PATH))
-    collect.add_argument("--provider", required=True)
-    collect.add_argument("--question-pack", default="full_memory")
-    collect.add_argument("--profile-dir", default=str(DEFAULT_PROFILE_DIR))
+    integration_records = subparsers.add_parser("integration-records")
+    integration_records.add_argument("--store", default=str(DEFAULT_INTEGRATION_STORE_PATH))
+    integration_records.add_argument("--source-id")
+    integration_records.add_argument("--memory-id")
 
     build_prompt = subparsers.add_parser("build-prompt")
     _add_snapshot_args(build_prompt)
     build_prompt.add_argument("--output-file")
-
-    inject = subparsers.add_parser("inject")
-    _add_snapshot_args(inject)
-    inject.add_argument("--profile-dir", default=str(DEFAULT_PROFILE_DIR))
-
-    migrate = subparsers.add_parser("migrate")
-    migrate.add_argument("--store", default=str(DEFAULT_STORE_PATH))
-    migrate.add_argument("--source-provider", default="deepseek")
-    migrate.add_argument("--target-provider", action="append", dest="target_providers")
-    migrate.add_argument("--question-pack", default="full_memory")
-    migrate.add_argument("--profile-dir", default=str(DEFAULT_PROFILE_DIR))
 
     migrate_fresh = subparsers.add_parser("migrate-fresh")
     migrate_fresh.add_argument("--store", default=str(DEFAULT_STORE_PATH))
@@ -345,65 +320,23 @@ def main(argv: list[str] | None = None) -> int:
             _print_memory_records(Path(args.store), source_provider=args.source_provider, snapshot_id=args.snapshot_id)
             return 0
 
-        if args.command == "open-browser":
-            connector = WebAutomationConnector(Path(args.profile_dir))
-            result = open_browser(args.provider, profile_dir=Path(args.profile_dir), connector=connector)
-            print(result.get("message", "Opened browser."))
-            return 0
-
-        if args.command == "collect":
-            connector = WebAutomationConnector(Path(args.profile_dir))
-            snapshot = collect_snapshot(
-                args.provider,
-                question_pack_id=args.question_pack,
-                store_path=Path(args.store),
-                profile_dir=Path(args.profile_dir),
-                connector=connector,
-            )
-            print(f"snapshot_id={snapshot.id}")
+        if args.command == "integration-records":
+            _print_integration_records(Path(args.store), source_id=args.source_id, memory_id=args.memory_id)
             return 0
 
         if args.command == "build-prompt":
-            snapshots = load_snapshots(args.snapshot_id, store_path=Path(args.store))
+            store_path = Path(args.store)
+            store = JsonSnapshotStore(store_path)
+            snapshots = [store.get(sid) for sid in args.snapshot_id]
             prompt = build_transfer_prompt(args.target_provider, snapshots)
             if args.output_file:
                 output_file = Path(args.output_file)
-                _write_prompt_file(output_file, prompt, args.target_provider, snapshots)
+                _write_prompt_file(output_file, prompt, args.target_provider, snapshots, store_path)
                 print(f"prompt_file={output_file}")
                 print(f"prompt_metadata_file={_prompt_metadata_path(output_file)}")
                 return 0
             print(prompt)
             return 0
-
-        if args.command == "inject":
-            connector = WebAutomationConnector(Path(args.profile_dir))
-            result = inject_snapshots(
-                args.target_provider,
-                args.snapshot_id,
-                store_path=Path(args.store),
-                profile_dir=Path(args.profile_dir),
-                connector=connector,
-            )
-            print(result.get("message", "Injected prompt."))
-            return 0
-
-        if args.command == "migrate":
-            connector = WebAutomationConnector(Path(args.profile_dir))
-            result = migrate_memory(
-                source_provider=args.source_provider,
-                target_providers=args.target_providers or ["chatgpt", "gemini"],
-                question_pack_id=args.question_pack,
-                store_path=Path(args.store),
-                profile_dir=Path(args.profile_dir),
-                connector=connector,
-            )
-            snapshot = result["snapshot"]
-            targets = result["targets"]
-            print(f"snapshot_id={snapshot.id}")
-            for target in targets:
-                ok = str(bool(target.get("ok"))).lower()
-                print(f"target={target.get('provider_id')}\tok={ok}\tmessage={target.get('message', '')}")
-            return 0 if all(target.get("ok") for target in targets) else 1
 
         if args.command == "migrate-fresh":
             return _migrate_fresh(args)
@@ -544,19 +477,15 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "cdp-inject":
+            store = JsonSnapshotStore(Path(args.store))
+            snapshots = [store.get(sid) for sid in args.snapshot_id]
             if args.prompt_file:
                 prompt_file = Path(args.prompt_file)
-                snapshots = load_snapshots(args.snapshot_id, store_path=Path(args.store))
                 _validate_prompt_metadata(prompt_file, args.target_provider, snapshots, Path(args.store))
                 prompt = prompt_file.read_text(encoding="utf-8")
             else:
-                snapshots = load_snapshots(args.snapshot_id, store_path=Path(args.store))
-                validate_snapshots_are_latest_in_store(snapshots, JsonSnapshotStore(Path(args.store)))
-                prompt = build_prompt_from_snapshots(
-                    args.target_provider,
-                    args.snapshot_id,
-                    store_path=Path(args.store),
-                )
+                validate_snapshots_are_latest_in_store(snapshots, store)
+                prompt = build_transfer_prompt(args.target_provider, snapshots)
             result = CdpAutomationConnector(args.endpoint).inject_prompt(args.target_provider, prompt)
             print(f"provider={result.get('provider_id', args.target_provider)}")
             print(f"url={result.get('url', '')}")
@@ -740,16 +669,39 @@ def _migrate_fresh(args) -> int:
                 expected_question_count=len(question_pack.questions),
             )
 
-        if selected_transport == "opencli":
-            responses = opencli_transport.collect_question_pack(args.source_provider, question_pack.questions)
-            collection_report = _collection_report_for(
+        def collect_opencli_source() -> tuple[list, CollectionReport]:
+            collected_responses = opencli_transport.collect_question_pack(args.source_provider, question_pack.questions)
+            report = _collection_report_for(
                 question_pack.questions,
-                responses,
+                collected_responses,
                 getattr(opencli_transport, "last_collection_report", None),
             )
-            persist_raw_partial(responses, collection_report, datetime.now(timezone.utc).isoformat())
+            persist_raw_partial(collected_responses, report, datetime.now(timezone.utc).isoformat())
+            validate_complete_responses(question_pack.questions, collected_responses)
+            return collected_responses, report
+
+        def collect_cdp_source(*, reason: str | None = None) -> tuple[list, CollectionReport]:
+            nonlocal collection_started_at, selected_transport
+            get_cdp_connector().status()
+            if reason is not None:
+                transport_attempts.append(TransportAttempt(name="cdp", ok=True, reason=reason))
+            selected_transport = "cdp"
+            collection_started_at = datetime.now(timezone.utc).isoformat()
+            logger.emit("source_collect", "started", provider_id=args.source_provider, transport=selected_transport)
+            connector = get_cdp_connector()
+            collected_responses = connector.collect_question_pack(args.source_provider, question_pack.questions)
+            report = _collection_report_for(
+                question_pack.questions,
+                collected_responses,
+                getattr(connector, "last_collection_report", None),
+            )
+            persist_raw_partial(collected_responses, report, datetime.now(timezone.utc).isoformat())
+            validate_complete_responses(question_pack.questions, collected_responses)
+            return collected_responses, report
+
+        if selected_transport == "opencli":
             try:
-                validate_complete_responses(question_pack.questions, responses)
+                responses, collection_report = collect_opencli_source()
             except ValueError as error:
                 transport_attempts.append(
                     TransportAttempt(name="opencli", ok=False, reason=f"opencli collection incomplete: {error}")
@@ -761,28 +713,36 @@ def _migrate_fresh(args) -> int:
                         "Refusing fallback because a partial source extraction must not become the migration source. "
                         f"Reason: {error}"
                     ) from error
-                get_cdp_connector().status()
-                transport_attempts.append(TransportAttempt(name="cdp", ok=True, reason="cdp fallback after opencli failure"))
-                selected_transport = "cdp"
-                collection_started_at = datetime.now(timezone.utc).isoformat()
-                logger.emit("source_collect", "started", provider_id=args.source_provider, transport=selected_transport)
-                responses = get_cdp_connector().collect_question_pack(args.source_provider, question_pack.questions)
-                collection_report = _collection_report_for(
-                    question_pack.questions,
-                    responses,
-                    getattr(get_cdp_connector(), "last_collection_report", None),
+                responses, collection_report = collect_cdp_source(reason="cdp fallback after opencli failure")
+            except Exception as error:
+                partial_report = getattr(opencli_transport, "last_collection_report", None)
+                logger.emit(
+                    "source_collect",
+                    "failed",
+                    provider_id=args.source_provider,
+                    transport="opencli",
+                    message=str(error),
                 )
-                persist_raw_partial(responses, collection_report, datetime.now(timezone.utc).isoformat())
-                validate_complete_responses(question_pack.questions, responses)
+                if _collection_report_has_responses(partial_report):
+                    if args.source_provider == "gemini":
+                        raise RuntimeError(
+                            "Gemini source collection failed after OpenCLI captured partial responses. "
+                            "Refusing fallback because a partial source extraction must not become the migration source. "
+                            f"Reason: {error}"
+                        ) from error
+                    raise
+                transport_attempts.append(
+                    TransportAttempt(
+                        name="opencli",
+                        ok=False,
+                        reason=f"opencli source collection failed before capture: {error}",
+                    )
+                )
+                responses, collection_report = collect_cdp_source(
+                    reason="cdp fallback after opencli runtime failure before capture"
+                )
         else:
-            responses = get_cdp_connector().collect_question_pack(args.source_provider, question_pack.questions)
-            collection_report = _collection_report_for(
-                question_pack.questions,
-                responses,
-                getattr(get_cdp_connector(), "last_collection_report", None),
-            )
-            persist_raw_partial(responses, collection_report, datetime.now(timezone.utc).isoformat())
-            validate_complete_responses(question_pack.questions, responses)
+            responses, collection_report = collect_cdp_source()
         collection_completed_at = datetime.now(timezone.utc).isoformat()
         logger.emit(
             "source_collect",
@@ -904,7 +864,7 @@ def _migrate_fresh(args) -> int:
             logger.emit("prompt_build", "started", provider_id=target_provider)
             prompt = build_transfer_prompt(target_provider, [snapshot])
             prompt_file = raw_dir / f"transfer_{target_provider}_{timestamp}.txt"
-            _write_prompt_file(prompt_file, prompt, target_provider, [snapshot])
+            _write_prompt_file(prompt_file, prompt, target_provider, [snapshot], store_path)
             _validate_prompt_metadata(prompt_file, target_provider, [snapshot], store_path)
             logger.emit(
                 "prompt_build",
@@ -1135,6 +1095,10 @@ def _print_snapshots(store_path: Path) -> None:
 
 
 def _print_memory_records(store_path: Path, *, source_provider: str | None, snapshot_id: str | None) -> None:
+    if _is_integration_store(store_path):
+        _print_integration_records(store_path, source_id=source_provider, memory_id=snapshot_id)
+        return
+
     memory_backend = FullSnapshotMemoryBackend(JsonSnapshotStore(store_path))
     if snapshot_id:
         record = memory_backend.get_record(snapshot_id)
@@ -1165,6 +1129,47 @@ def _print_memory_records(store_path: Path, *, source_provider: str | None, snap
         )
 
 
+def _print_integration_records(store_path: Path, *, source_id: str | None, memory_id: str | None) -> None:
+    store = JsonIntegrationMemoryStore(store_path)
+    if memory_id:
+        try:
+            record = store.get_record(memory_id)
+        except KeyError as error:
+            raise ValueError(f"Integration memory record not found: {memory_id}") from error
+        print("memory_id\tsource_id\trecord_id\tcollected_at\tupdated_at\tsource_type\tprovenance\ttitle\turl")
+        print(
+            f"{record.memory_id}\t{record.source_id}\t{record.record_id}\t{record.collected_at}\t"
+            f"{record.updated_at}\t{record.source_type}\t{record.provenance}\t{record.title}\t{record.url}"
+        )
+        return
+
+    records = store.list_records(source_id=source_id)
+    print("collected_at\tupdated_at\tsource_id\tmemory_id\tsource_type\tprovenance\ttitle\turl")
+    for record in records:
+        print(
+            f"{record.collected_at}\t{record.updated_at}\t{record.source_id}\t{record.memory_id}\t"
+            f"{record.source_type}\t{record.provenance}\t{record.title}\t{record.url}"
+        )
+
+
+def _is_integration_store(store_path: Path) -> bool:
+    if store_path.name == DEFAULT_INTEGRATION_STORE_PATH.name:
+        return True
+    if not store_path.exists():
+        return False
+    try:
+        payload = json.loads(store_path.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    records = payload.get("records") if isinstance(payload, dict) else None
+    if not isinstance(records, list):
+        return False
+    return any(
+        isinstance(record, dict) and {"memory_id", "source_id", "record_id"}.issubset(record)
+        for record in records
+    )
+
+
 def _print_verification_results(results: list[VerificationResult]) -> None:
     for result in results:
         print(_format_verification_result(result))
@@ -1177,7 +1182,7 @@ def _format_verification_result(result: VerificationResult) -> str:
     )
 
 
-def _write_prompt_file(output_file: Path, prompt: str, target_provider: str, snapshots: list) -> None:
+def _write_prompt_file(output_file: Path, prompt: str, target_provider: str, snapshots: list, store_path: Path) -> None:
     output_file.parent.mkdir(parents=True, exist_ok=True)
     output_file.write_text(prompt, encoding="utf-8")
     metadata = {
@@ -1187,6 +1192,7 @@ def _write_prompt_file(output_file: Path, prompt: str, target_provider: str, sna
         "target_provider": target_provider,
         "prompt_file": str(output_file),
         "prompt_file_created_at": datetime.now(timezone.utc).isoformat(),
+        "store_path": str(store_path.resolve()),
     }
     _prompt_metadata_path(output_file).write_text(
         json.dumps(metadata, ensure_ascii=False, indent=2),
@@ -1209,6 +1215,8 @@ def _validate_prompt_metadata(
         raise ValueError("Prompt metadata does not match requested snapshot ids")
     if metadata.get("target_provider") != target_provider:
         raise ValueError("Prompt metadata does not match requested target provider")
+    if metadata.get("store_path") != str(store_path.resolve()):
+        raise ValueError("Prompt metadata store_path does not match requested snapshot store")
     snapshot_created_at = metadata.get("snapshot_created_at")
     expected_created_at = {snapshot.id: snapshot.created_at for snapshot in snapshots}
     if snapshot_created_at != expected_created_at:
@@ -1237,6 +1245,13 @@ def _collection_report_for(questions: list, responses: list, report: CollectionR
 
 
 def _extract_source_settings_memory(opencli_transport, provider_id: str) -> dict:
+    settings_profile = get_provider_profile(provider_id).source_settings_extraction
+    if settings_profile is None:
+        return _unsupported_source_settings_result(
+            provider_id,
+            "Source settings memory extraction is only configured for ChatGPT; chat-extracted memory remains authoritative.",
+            checked_entries=[],
+        )
     extractor = getattr(opencli_transport, "extract_saved_memories_from_settings", None)
     if extractor is None:
         return _unsupported_source_settings_result(provider_id, "OpenCLI settings extraction is not available.")
@@ -1250,29 +1265,28 @@ def _extract_source_settings_memory(opencli_transport, provider_id: str) -> dict
         return _unsupported_source_settings_result(provider_id, "Settings extraction returned an invalid result.")
     result.setdefault("provider_id", provider_id)
     result.setdefault("entries", [])
-    result.setdefault("checked_entries", [])
+    result.setdefault("checked_entries", list(settings_profile.checked_entries))
     result.setdefault("message", "")
-    result.setdefault("source", f"{provider_id}_settings")
+    result.setdefault("source", settings_profile.source)
     if not result.get("ok") and "not implemented" in str(result.get("message", "")).lower():
         result.setdefault("unsupported", True)
     return result
 
 
-def _unsupported_source_settings_result(provider_id: str, message: str) -> dict:
-    checked_entries = {
-        "gemini": ["Saved info", "Personalization settings"],
-        "claude": ["Profile", "Preferences", "Memory settings"],
-        "deepseek": ["Settings", "Profile", "Memory settings"],
-    }.get(provider_id, ["Settings", "Personalization", "Memory settings"])
+def _unsupported_source_settings_result(provider_id: str, message: str, *, checked_entries: list[str] | None = None) -> dict:
     return {
         "ok": False,
         "provider_id": provider_id,
         "source": f"{provider_id}_settings_unavailable",
-        "checked_entries": checked_entries,
+        "checked_entries": checked_entries if checked_entries is not None else ["Settings", "Personalization", "Memory settings"],
         "entries": [],
         "message": message,
         "unsupported": True,
     }
+
+
+def _collection_report_has_responses(report: CollectionReport | None) -> bool:
+    return bool(report and getattr(report, "responses", None))
 
 
 def _build_raw_capture_markdown(
@@ -1353,6 +1367,7 @@ def _record_settings_memory_status(snapshot, settings_result: dict) -> None:
         "collected_at": settings_result.get("collected_at", ""),
         "entries": [],
         "message": settings_result.get("message", ""),
+        "unsupported": bool(settings_result.get("unsupported")),
     }
 
 

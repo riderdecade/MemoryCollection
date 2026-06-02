@@ -104,7 +104,7 @@ class CdpAutomationConnector:
 
     def _open_provider_in_context(self, context, provider_id: ProviderId) -> dict:
         page = context.new_page()
-        page.goto(get_provider_profile(provider_id).start_url, wait_until="domcontentloaded")
+        _goto_with_slow_page_fallback(page, get_provider_profile(provider_id).start_url)
         page.wait_for_timeout(1200)
         return {
             "ok": True,
@@ -278,6 +278,27 @@ def settings_user_action_required(
     )
 
 
+def _goto_with_slow_page_fallback(page, url: str, *, timeout_ms: int = 30000) -> None:
+    """Navigate to *url*, falling back to ``commit`` if the page is slow to load.
+
+    Some providers (Grok, Gemini) serve heavy JS bundles that can stall
+    ``domcontentloaded``.  This wrapper tries the standard strategy first and
+    degrades gracefully so the pipeline doesn't time out.
+    """
+    try:
+        page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+    except Exception:
+        try:
+            page.goto(url, wait_until="commit", timeout=15000)
+            page.wait_for_timeout(2000)
+        except Exception:
+            # Last resort — just start the navigation and keep going
+            try:
+                page.goto(url, wait_until="commit", timeout=60000)
+            except Exception:
+                pass  # page may still have loaded enough to be usable
+
+
 def _open_provider_new_chat(
     context,
     provider_id: ProviderId,
@@ -285,7 +306,7 @@ def _open_provider_new_chat(
 ):
     _emit_connector_progress(progress_callback, "opening", "opening provider new chat")
     page = context.new_page()
-    page.goto(get_provider_profile(provider_id).start_url, wait_until="domcontentloaded")
+    _goto_with_slow_page_fallback(page, get_provider_profile(provider_id).start_url)
     _emit_connector_progress(progress_callback, "opened", "provider page loaded", url=page.url)
     page.wait_for_timeout(1500)
     _emit_connector_progress(progress_callback, "new_chat_checking", "checking provider new-chat state", url=page.url)
@@ -304,7 +325,7 @@ def _open_or_reuse_settings_import_page(context, provider_id: ProviderId):
             _wait_for_page_ready(page)
             return page
     page = context.new_page()
-    page.goto(settings_import.url, wait_until="domcontentloaded")
+    _goto_with_slow_page_fallback(page, settings_import.url)
     _bring_page_to_front(page)
     _wait_for_page_ready(page)
     return page

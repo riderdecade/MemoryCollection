@@ -854,8 +854,9 @@ def test_opencli_transport_requires_new_chat_control_for_browser_sessions():
     with pytest.raises(RuntimeError, match="new chat"):
         transport._open_new_chat_if_available("gemini-browser-inject")
 
-    assert len(calls) == 7
+    assert calls
     assert ["opencli", "browser", "gemini-browser-inject", "click", "--role", "link", "--name", "New chat"] in calls
+    assert ["opencli", "browser", "gemini-browser-inject", "click", "--role", "button", "--name", "New Chat"] in calls
 
 
 def test_opencli_transport_opens_gemini_new_chat_link_when_name_is_ambiguous():

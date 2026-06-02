@@ -5,7 +5,7 @@ description: Use when migrating memory or continuity between web LLM providers s
 
 # MemoryCollectorSkill
 
-MemoryCollectorSkill is the single source of truth for agent-assisted web LLM memory migration. Use the MemoryCollector CLI for snapshots and prompt generation. The default workflow is CDP-first: attach to a user-visible Chromium-family browser through Chrome DevTools Protocol, record a JSONL pipeline trace, use OpenCLI only for explicit OpenCLI transport or incremental provider settings helpers, and use manual help only for provider trust checks.
+MemoryCollectorSkill is the single source of truth for agent-assisted web LLM memory migration. Use the MemoryCollector CLI for snapshots and prompt generation. The default workflow is CDP-first: attach to a user-visible Chromium-family browser through Chrome DevTools Protocol, record a JSONL pipeline trace, use OpenCLI only for explicit OpenCLI transport or profile-configured settings helpers, and use manual help only for provider trust checks.
 
 MemoryCollector is agent-mounted. Run extraction, migration, integration collection, prompt generation, injection, and verification through CLI/API commands. The local webpage is only a Memory Library manager for filtering, sorting, editing, and saving records that already exist in the local stores; do not use it as a migration console.
 
@@ -65,6 +65,7 @@ python -m memorycollector.cli snapshots --store data/memory_store.json
 python -m memorycollector.cli build-prompt --store data/memory_store.json --snapshot-id <snapshot_id> --target-provider chatgpt --output-file runtime/agent_runs/transfer_chatgpt.txt
 python -m memorycollector.cli cdp-inject --store data/memory_store.json --snapshot-id <snapshot_id> --target-provider chatgpt --prompt-file runtime/agent_runs/transfer_chatgpt.txt
 python -m memorycollector.cli memory-records --store data/memory_store.json
+python -m memorycollector.cli memory-records --store data/integration_memory_store.json
 ```
 
 Do not default to MemoryCollector's Playwright-managed persistent browser profile for mainstream web LLMs when login, CAPTCHA, MFA, or suspicious-device checks matter. That profile often appears as a new device. A visible debug browser lets the user complete provider trust checks manually, then lets the agent operate the same trusted browser via CDP.
@@ -93,7 +94,7 @@ Do not default to MemoryCollector's Playwright-managed persistent browser profil
 
 Every `migrate-fresh` run prints `pipeline_log=<path>` and emits concise `pipeline_event` lines to stdout. Use the JSONL file to debug stalls and failures. Important stages are `initialize`, `transport_probe`, `source_collect`, `source_question`, `artifact_write`, `source_settings`, `snapshot_save`, `prompt_build`, `target_inject`, `settings_import`, and `finalize`. `source_question` events include `question_id`, `round`, `status`, and a short detail string. Do not put raw prompts or extracted answers in pipeline events.
 
-ChatGPT settings export and Gemini settings import are incremental paths. Attempt them when available, log `source_settings` or `settings_import` as failed when unavailable, but do not discard a complete chat-based extraction/injection solely because a settings UI cannot be automated.
+Source settings extraction is profile-configured and currently ChatGPT-only. For Gemini, Kimi, Doubao, DeepSeek, Grok, and other providers, `source_settings` should be logged as skipped/unsupported; do not force settings extraction. Chat-extracted source memory is required: all questions in the source question pack must complete before snapshot save, prompt build, or target injection. Target settings import, such as Gemini import, is optional and nonfatal.
 
 ## External App/MCP Memory
 
@@ -146,6 +147,7 @@ python -m memorycollector.cli save-capture --store data/memory_store.json --sour
 python -m memorycollector.cli build-prompt --store data/memory_store.json --snapshot-id <snapshot_id> --target-provider chatgpt --output-file runtime/agent_runs/transfer_chatgpt.txt
 python -m memorycollector.cli cdp-inject --store data/memory_store.json --snapshot-id <snapshot_id> --target-provider chatgpt --prompt-file runtime/agent_runs/transfer_chatgpt.txt
 python -m memorycollector.cli memory-records --store data/memory_store.json
+python -m memorycollector.cli memory-records --store data/integration_memory_store.json
 ```
 
 When writing prompt files, prefer Python file writes or direct process output configured for UTF-8. Avoid capturing large Unicode CLI output through Windows PowerShell variables and re-emitting it with ambiguous encoding.

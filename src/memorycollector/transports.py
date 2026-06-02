@@ -15,6 +15,7 @@ from memorycollector.automation.jobs import AutomationResponse
 from memorycollector.extraction import CollectionReport, assess_answer_quality, collect_with_retries
 from memorycollector.models import ProviderId
 from memorycollector.transfer import provider_name
+from memorycollector.web_llm.provider_profiles import get_provider_profile
 
 
 BROWSER_COLLECTION_PROVIDERS: set[ProviderId] = {"chatgpt", "gemini"}
@@ -323,7 +324,7 @@ class OpenCliTransport:
         if open_result.returncode != 0:
             raise RuntimeError(self._browser_failure_message(provider_id, open_result, f"open {provider_name(provider_id)}"))
 
-        self._open_new_chat_if_available(session_name)
+        self._open_new_chat_if_available(session_name, provider_id)
 
         def ask_question(question, prompt_text: str, *, round_index: int) -> str:
             if provider_id == "gemini":
@@ -384,7 +385,7 @@ class OpenCliTransport:
             }
 
         try:
-            self._open_new_chat_if_available(session_name)
+            self._open_new_chat_if_available(session_name, provider_id)
         except RuntimeError as error:
             return {
                 "ok": False,
@@ -494,16 +495,8 @@ class OpenCliTransport:
                     return True
         return False
 
-    def _open_new_chat_if_available(self, session_name: str) -> None:
-        for command in (
-            ["click", "--testid", "create-new-chat-button"],
-            ["click", "--role", "link", "--name", "New chat"],
-            ["click", "--role", "button", "--name", "New chat"],
-            ["click", "--role", "link", "--name", "新聊天"],
-            ["click", "--role", "button", "--name", "新聊天"],
-            ["click", "--name", "New chat"],
-            ["click", "--name", "新聊天"],
-        ):
+    def _open_new_chat_if_available(self, session_name: str, provider_id: ProviderId | None = None) -> None:
+        for command in _opencli_new_chat_commands(provider_id):
             result = self._run_browser(session_name, *command)
             if result.returncode == 0:
                 return
@@ -1113,6 +1106,76 @@ def _provider_url_for_browser(provider_id: ProviderId) -> str:
         "other": "https://chatgpt.com/",
     }
     return urls[provider_id]
+
+
+def _opencli_new_chat_commands(provider_id: ProviderId | None) -> list[list[str]]:
+    commands: list[list[str]] = [
+        ["click", "--testid", "create-new-chat-button"],
+        ["click", "--testid", "new-chat-button"],
+    ]
+    selectors = get_provider_profile(provider_id).new_chat_selectors if provider_id else ()
+    names = _dedupe_preserving_case(
+        [
+            "New chat",
+            "New Chat",
+            *[
+                name
+                for selector in selectors
+                for name in _opencli_names_from_selector(selector)
+            ],
+        ]
+    )
+    testids = _dedupe_preserving_case(
+        [
+            testid
+            for selector in selectors
+            for testid in _opencli_testids_from_selector(selector)
+        ]
+    )
+    commands.extend(["click", "--testid", testid] for testid in testids)
+    for name in names:
+        commands.extend(
+            [
+                ["click", "--role", "link", "--name", name],
+                ["click", "--role", "button", "--name", name],
+                ["click", "--name", name],
+            ]
+        )
+    return commands
+
+
+def _opencli_names_from_selector(selector: str) -> list[str]:
+    names: list[str] = []
+    if selector.startswith("text="):
+        names.append(selector.split("=", 1)[1])
+    for pattern in (
+        r"aria-label=['\"]([^'\"]+)['\"]",
+        r"has-text\(['\"]([^'\"]+)['\"]\)",
+    ):
+        names.extend(match.group(1) for match in re.finditer(pattern, selector))
+    return names
+
+
+def _opencli_testids_from_selector(selector: str) -> list[str]:
+    testids: list[str] = []
+    for pattern in (
+        r"data-testid=['\"]([^'\"]+)['\"]",
+        r"data-test-id=['\"]([^'\"]+)['\"]",
+    ):
+        testids.extend(match.group(1) for match in re.finditer(pattern, selector))
+    return testids
+
+
+def _dedupe_preserving_case(values: list[str]) -> list[str]:
+    result: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        normalized = " ".join(value.split())
+        if not normalized or normalized in seen:
+            continue
+        seen.add(normalized)
+        result.append(normalized)
+    return result
 
 
 def _text_from_html(raw_html: str) -> str:

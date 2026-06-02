@@ -15,7 +15,6 @@ from memorycollector.agent_tasks import build_agent_task
 from memorycollector.automation.collector import build_snapshot_from_automation, validate_complete_responses
 from memorycollector.automation.jobs import AutomationJobStore
 from memorycollector.connectors.registry import get_connector, list_providers
-from memorycollector.connectors.web import WebAutomationConnector
 from memorycollector.integration_memory import JsonIntegrationMemoryStore
 from memorycollector.integrations import DEFAULT_INTEGRATION_REGISTRY
 from memorycollector.integrations.diagnostics import probe_integration_connector
@@ -24,7 +23,6 @@ from memorycollector.memory_library import MemoryLibrary
 from memorycollector.memory_backends import FullSnapshotMemoryBackend
 from memorycollector.models import AgentTaskRequest, AutomationJobRequest, BrowserOpenRequest, CaptureRequest, IntegrationCollectRequest, IntegrationLinkUpdateRequest, MigrationRequest, OnboardingChecklistRequest, TransferRequest
 from memorycollector.onboarding import build_onboarding_checklist
-from memorycollector.orchestration.collect_and_inject import migrate_memory
 from memorycollector.question_packs import get_question_pack, list_question_packs
 from memorycollector.storage import JsonSnapshotStore, SnapshotNotFoundError
 from memorycollector.transfer import build_transfer_prompt
@@ -80,7 +78,6 @@ def create_app(
     memory_backend = FullSnapshotMemoryBackend(store)
     memory_library = MemoryLibrary(store, integration_store)
     job_store = AutomationJobStore()
-    web_connector = automation_connector or WebAutomationConnector(RUNTIME_DIR / "browser-profile")
     register_memory_library_routes(app, memory_library)
 
     @app.get("/api/health")
@@ -214,82 +211,14 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(error)) from error
         return {"prompt": prompt}
 
-    @app.post("/api/browser/open")
-    def open_browser(request: BrowserOpenRequest) -> dict:
-        try:
-            return web_connector.open_provider(request.provider_id)
-        except RuntimeError as error:
-            raise HTTPException(status_code=500, detail=str(error)) from error
-
-    @app.post("/api/browser/inject")
-    def inject_browser_prompt(request: TransferRequest) -> dict:
-        snapshots = []
-        try:
-            for snapshot_id in request.snapshot_ids:
-                snapshots.append(store.get(snapshot_id))
-        except SnapshotNotFoundError as error:
-            raise HTTPException(status_code=404, detail="Snapshot not found") from error
-        try:
-            prompt = build_transfer_prompt(request.target_provider, snapshots)
-            return web_connector.inject_prompt(request.target_provider, prompt)
-        except ValueError as error:
-            raise HTTPException(status_code=400, detail=str(error)) from error
-        except RuntimeError as error:
-            raise HTTPException(status_code=500, detail=str(error)) from error
-
-    @app.post("/api/automation/jobs", status_code=status.HTTP_201_CREATED)
-    def start_automation_job(request: AutomationJobRequest) -> dict[str, dict]:
-        try:
-            pack = get_question_pack(request.provider_id, request.question_pack_id)
-        except KeyError as error:
-            raise HTTPException(status_code=404, detail="Question pack not found") from error
-
-        job = job_store.create(
-            provider_id=request.provider_id,
-            question_pack_id=pack.id,
-            total_questions=len(pack.questions),
-        )
-        job_store.mark_running(job.id)
-        if run_jobs_inline:
-            job = _run_automation_job(job_store, store, web_connector, job.id, request.provider_id, pack)
-        else:
-            threading.Thread(
-                target=_run_automation_job,
-                args=(job_store, store, web_connector, job.id, request.provider_id, pack),
-                daemon=True,
-            ).start()
-            job = job_store.get(job.id)
-        return {"job": job.model_dump(mode="json")}
-
     @app.post("/api/migrations", status_code=status.HTTP_201_CREATED)
     def start_migration(request: MigrationRequest) -> dict[str, object]:
-        try:
-            result = migrate_memory(
-                source_provider=request.source_provider,
-                target_providers=request.target_providers,
-                question_pack_id=request.question_pack_id,
-                store_path=store.store_path,
-                profile_dir=RUNTIME_DIR / "browser-profile",
-                connector=web_connector,
-            )
-        except KeyError as error:
-            raise HTTPException(status_code=404, detail="Question pack not found") from error
-        except ValueError as error:
-            raise HTTPException(status_code=400, detail=str(error)) from error
-        except RuntimeError as error:
-            raise HTTPException(status_code=500, detail=str(error)) from error
-        return {
-            "snapshot": result["snapshot"].model_dump(mode="json"),
-            "targets": result["targets"],
-        }
-
-    @app.get("/api/automation/jobs/{job_id}")
-    def get_automation_job(job_id: str) -> dict[str, dict]:
-        try:
-            job = job_store.get(job_id)
-        except KeyError as error:
-            raise HTTPException(status_code=404, detail="Automation job not found") from error
-        return {"job": job.model_dump(mode="json")}
+        # NOTE: The Playwright-direct migration path has been removed.
+        # Use the CDP CLI path (migrate-fresh --transport cdp) instead.
+        raise HTTPException(
+            status_code=410,
+            detail="Migration API has been retired. Use CLI: migrate-fresh --transport cdp",
+        )
 
     @app.post("/api/service/shutdown")
     def shutdown_service() -> dict[str, bool | str]:

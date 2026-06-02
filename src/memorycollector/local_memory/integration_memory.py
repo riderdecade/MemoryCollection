@@ -149,8 +149,21 @@ class JsonIntegrationMemoryStore:
 
     def _write(self, records: list[IntegrationMemoryRecord]) -> None:
         self.store_path.parent.mkdir(parents=True, exist_ok=True)
+        # Atomic write with backup: never lose data on a crash or partial overwrite.
         payload = {"records": [record.as_dict() for record in records]}
-        self.store_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        json_text = json.dumps(payload, ensure_ascii=False, indent=2)
+        tmp_path = self.store_path.with_suffix(".tmp")
+        bak_path = self.store_path.with_suffix(".bak")
+        # 1. Write to a temp file first
+        tmp_path.write_text(json_text, encoding="utf-8")
+        # 2. If the real file exists, keep a backup before overwriting
+        if self.store_path.exists():
+            try:
+                bak_path.write_text(self.store_path.read_text(encoding="utf-8"), encoding="utf-8")
+            except Exception:
+                pass
+        # 3. Atomic rename (on same filesystem this is atomic)
+        tmp_path.replace(self.store_path)
 
 
 def _timestamp_key(updated_at: str, collected_at: str) -> tuple[str, str]:

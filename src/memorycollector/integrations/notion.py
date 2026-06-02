@@ -18,7 +18,7 @@ from memorycollector.local_env import load_local_env
 NOTION_API_BASE_URL = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
 NOTION_TOKEN_ENV_KEYS = ("NOTION_API_TOKEN", "MEMORYCOLLECTOR_NOTION_API_TOKEN")
-NOTION_MAX_BLOCK_DEPTH = 6
+NOTION_MAX_BLOCK_DEPTH = 12
 
 
 @dataclass(frozen=True)
@@ -775,7 +775,13 @@ def _block_lines(
     block_data = _as_dict(block.get(block_type))
     text = _block_text(block_type, block_data)
     lines = [text] if text else []
-    if block.get("has_children") and block_id:
+    # Recursively extract children.  child_page / child_database blocks often
+    # do NOT report ``has_children``, so we explicitly recurse into them too.
+    if block_type in {"child_page", "child_database"} and block_id:
+        lines.extend(
+            _page_content_lines(block_id, token=token, urlopen_runner=urlopen_runner, depth=depth + 1, visited=visited)
+        )
+    elif block.get("has_children") and block_id:
         lines.extend(
             _page_content_lines(block_id, token=token, urlopen_runner=urlopen_runner, depth=depth + 1, visited=visited)
         )

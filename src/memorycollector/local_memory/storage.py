@@ -74,10 +74,17 @@ class JsonSnapshotStore:
         payload = {
             "snapshots": [snapshot.model_dump(mode="json") for snapshot in snapshots]
         }
-        self.store_path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        json_text = json.dumps(payload, ensure_ascii=False, indent=2)
+        tmp_path = self.store_path.with_suffix(".tmp")
+        bak_path = self.store_path.with_suffix(".bak")
+        # Atomic write with backup: tmp → bak old → atomic replace
+        tmp_path.write_text(json_text, encoding="utf-8")
+        if self.store_path.exists():
+            try:
+                bak_path.write_text(self.store_path.read_text(encoding="utf-8"), encoding="utf-8")
+            except Exception:
+                pass
+        tmp_path.replace(self.store_path)
 
 
 def _parse_snapshot_datetime(value: str) -> datetime:
