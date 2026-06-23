@@ -1,4 +1,4 @@
-from memorycollector.question_packs import get_question_pack, list_question_packs
+from memorycollection.question_packs import get_question_pack, list_question_packs
 
 
 def test_question_packs_exist_for_main_providers():
@@ -46,6 +46,46 @@ def test_question_pack_covers_settings_conflicts_privacy_and_omissions():
         assert any("settings" in question.text.lower() for question in pack.questions)
         assert any("conflict" in question.text.lower() for question in pack.questions)
         assert any("private" in question.text.lower() or "sensitive" in question.text.lower() for question in pack.questions)
+
+
+def test_question_pack_keeps_count_but_uses_structured_migration_contract():
+    common_pack = get_question_pack("chatgpt")
+    gemini_pack = get_question_pack("gemini")
+
+    assert len(common_pack.questions) == 16
+    assert len(gemini_pack.questions) == 8
+
+    required_terms = {
+        "confirmed_saved_memory",
+        "evidence_or_entry_point",
+        "recency_or_confidence",
+        "migration_action",
+    }
+    for pack in [common_pack, gemini_pack]:
+        combined = "\n".join(question.text for question in pack.questions)
+        for term in required_terms:
+            assert term in combined
+        assert "Do not ask follow-up questions" in combined
+
+
+def test_question_pack_contract_uses_storage_friendly_non_table_records():
+    common_pack = get_question_pack("chatgpt")
+    gemini_pack = get_question_pack("gemini")
+
+    assert len(common_pack.questions) == 16
+    assert len(gemini_pack.questions) == 8
+
+    required_terms = {
+        "Do not use Markdown tables",
+        "Do not use HTML tables",
+        "Use plain Markdown bullets",
+        "one durable fact per bullet",
+        "self-contained so it can be stored independently",
+    }
+    for pack in [common_pack, gemini_pack]:
+        combined = "\n".join(question.text for question in pack.questions)
+        for term in required_terms:
+            assert term in combined
 
 
 def test_question_pack_text_is_readable_utf8_without_mojibake():

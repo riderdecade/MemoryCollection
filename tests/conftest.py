@@ -12,9 +12,9 @@ def isolate_machine_local_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, r
         return
 
     isolated_env_path = tmp_path / "missing-local.env"
-    monkeypatch.setattr("memorycollector.environment.local_env.DEFAULT_LOCAL_ENV_PATH", isolated_env_path)
-    monkeypatch.setattr("memorycollector.local_env.DEFAULT_LOCAL_ENV_PATH", isolated_env_path)
+    monkeypatch.setattr("memorycollection.environment.local_env.DEFAULT_LOCAL_ENV_PATH", isolated_env_path)
+    monkeypatch.setattr("memorycollection.local_env.DEFAULT_LOCAL_ENV_PATH", isolated_env_path)
 
     for key in list(os.environ):
-        if key.startswith("MEMORYCOLLECTOR_") or key in {"GITHUB_PERSONAL_ACCESS_TOKEN", "NOTION_API_TOKEN"}:
+        if key.startswith("MEMORYCOLLECTION_") or key in {"GITHUB_PERSONAL_ACCESS_TOKEN", "NOTION_API_TOKEN"}:
             monkeypatch.delenv(key, raising=False)

@@ -1,6 +1,6 @@
 # Open Source Release Checklist
 
-Use this checklist before publishing MemoryCollector or cutting a release.
+Use this checklist before publishing MemoryCollection or cutting a release.
 
 ## Repository Hygiene
 
@@ -20,7 +20,7 @@ Use this checklist before publishing MemoryCollector or cutting a release.
 ## Privacy and Safety
 
 - [ ] Docs state that users must complete login, MFA, CAPTCHA, and provider trust checks manually.
-- [ ] Docs state that MemoryCollector never asks for credentials or bypasses provider controls.
+- [ ] Docs state that MemoryCollection never asks for credentials or bypasses provider controls.
 - [ ] Pipeline logs do not contain raw memory text.
 - [ ] Provider automation reports `USER_ACTION_REQUIRED`, `failed`, or `timeout` instead of silently hanging.
 - [ ] Gemini settings import is described as CDP-first, with OpenCLI only as fallback.
@@ -28,6 +28,6 @@ Use this checklist before publishing MemoryCollector or cutting a release.
 ## Verification
 
 - [ ] `python -m pytest` passes.
-- [ ] `python -m memorycollector.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs` gives understandable diagnostics on a configured machine.
+- [ ] `python -m memorycollection.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs` gives understandable diagnostics on a configured machine.
 - [ ] A synthetic or redacted migration path has been exercised before release.
 - [ ] README examples do not require private accounts to understand basic CLI behavior.

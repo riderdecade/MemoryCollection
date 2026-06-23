@@ -1,13 +1,13 @@
 import pytest
 
-from memorycollector.automation.collector import (
+from memorycollection.automation.collector import (
     build_derived_memory_package_from_snapshot,
     build_snapshot_from_automation,
     build_transfer_package_from_snapshot,
     validate_complete_responses,
 )
-from memorycollector.automation.jobs import AutomationResponse
-from memorycollector.question_packs import get_question_pack
+from memorycollection.automation.jobs import AutomationResponse
+from memorycollection.question_packs import get_question_pack
 
 
 def test_validate_complete_responses_rejects_no_response_placeholders():
@@ -41,7 +41,7 @@ def test_build_snapshot_from_automation_stores_pure_memory_package():
         AutomationResponse(
             question_id="active_projects",
             question_text="projects",
-            answer_text="- Building MemoryCollector as an extensible migration tool.",
+            answer_text="- Building MemoryCollection as an extensible migration tool.",
             status="completed",
         ),
     ]
@@ -51,7 +51,7 @@ def test_build_snapshot_from_automation_stores_pure_memory_package():
     assert snapshot.metadata["pure_memory"]["version"]
     assert [item["text"] for item in snapshot.metadata["pure_memory"]["items"]] == [
         "Prefers concise technical summaries.",
-        "Building MemoryCollector as an extensible migration tool.",
+        "Building MemoryCollection as an extensible migration tool.",
     ]
     assert "# Pure Memory Package" in snapshot.metadata["pure_memory_package"]
     assert "checked_entries" not in snapshot.metadata["pure_memory_package"]

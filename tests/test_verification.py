@@ -1,10 +1,12 @@
 from pathlib import Path
 
-from memorycollector import verification
-from memorycollector.models import MemorySnapshot
-from memorycollector.storage import JsonSnapshotStore
-from memorycollector.verification import (
+from memorycollection import verification
+from memorycollection.web_llm import verification as web_llm_verification
+from memorycollection.models import MemorySnapshot
+from memorycollection.storage import JsonSnapshotStore
+from memorycollection.verification import (
     default_chrome_path,
+    verify_cdp_endpoint,
     verify_environment,
     verify_snapshot_artifacts,
     verify_snapshot_freshness,
@@ -53,6 +55,19 @@ def test_verify_environment_reports_missing_opencli_and_chrome_path():
     by_name = {result.name: result for result in results}
     assert by_name["opencli"].ok is False
     assert by_name["chrome"].ok is False
+
+
+def test_verify_cdp_endpoint_failure_includes_debug_chrome_next_step(monkeypatch):
+    def fake_urlopen(*_args, **_kwargs):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(web_llm_verification, "urlopen", fake_urlopen)
+
+    results = verify_cdp_endpoint("http://127.0.0.1:9222")
+
+    assert results[0].ok is False
+    assert "start debug Chrome" in results[0].detail
+    assert "start_debug_chrome.ps1" in results[0].detail
 
 
 def test_verify_snapshot_artifacts_accepts_clean_exact_answers_and_transfer_package(tmp_path):

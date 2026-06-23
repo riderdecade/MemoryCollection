@@ -3,8 +3,8 @@ from __future__ import annotations
 import base64
 from dataclasses import dataclass
 
-from memorycollector.integrations import GitHubIntegrationConnector, IntegrationRecord, IntegrationRegistry, McpIntegrationConnector, NullIntegrationConnector
-from memorycollector.integrations.notion import NotionIntegrationConnector
+from memorycollection.integrations import GitHubIntegrationConnector, IntegrationRecord, IntegrationRegistry, McpIntegrationConnector, NullIntegrationConnector
+from memorycollection.integrations.notion import NotionIntegrationConnector
 
 
 @dataclass

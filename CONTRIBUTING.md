@@ -1,12 +1,12 @@
-# Contributing to MemoryCollector
+# Contributing to MemoryCollection
 
-Thanks for helping improve MemoryCollector. This project touches private memory data, so the most important contribution rule is simple: never commit real user memory, provider transcripts, credentials, cookies, browser profiles, or runtime traces.
+Thanks for helping improve MemoryCollection. This project touches private memory data, so the most important contribution rule is simple: never commit real user memory, provider transcripts, credentials, cookies, browser profiles, or runtime traces.
 
 ## Development Setup
 
 ```powershell
-git clone <repo-url> MemoryCollector
-cd MemoryCollector
+git clone <repo-url> MemoryCollection
+cd MemoryCollection
 .\scripts\setup_env.ps1
 ```
 

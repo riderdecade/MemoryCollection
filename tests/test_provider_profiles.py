@@ -1,5 +1,5 @@
-from memorycollector.question_packs import get_question_pack, list_question_packs
-from memorycollector.provider_profiles import get_provider_profile, list_provider_profiles
+from memorycollection.question_packs import get_question_pack, list_question_packs
+from memorycollection.provider_profiles import get_provider_profile, list_provider_profiles
 
 
 DOMESTIC_WEB_MODEL_IDS = ("deepseek", "kimi", "doubao", "qwen", "yuanbao")
@@ -35,8 +35,15 @@ def test_domestic_web_models_are_bidirectional_migration_profiles():
 
 
 def test_provider_profile_exposes_workflow_capabilities_and_onboarding_steps():
+    chatgpt = get_provider_profile("chatgpt")
     gemini = get_provider_profile("gemini")
 
+    assert "settings_import" in chatgpt.capabilities
+    assert "source_settings_extract" in chatgpt.capabilities
+    assert chatgpt.settings_import is not None
+    assert chatgpt.settings_import.url == "https://chatgpt.com/"
+    assert chatgpt.source_settings_extraction is not None
+    assert chatgpt.source_settings_extraction.url == "https://chatgpt.com/"
     assert "source_collect" in gemini.capabilities
     assert "target_inject" in gemini.capabilities
     assert "settings_import" in gemini.capabilities

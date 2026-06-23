@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import json
 import subprocess
+from urllib import error
 
-from memorycollector.integrations.diagnostics import probe_integration_connector
-from memorycollector.integrations.github import GitHubAuthResult
+from memorycollection.integrations.diagnostics import probe_integration_connector
+from memorycollection.integrations.github import GitHubAuthResult, probe_github_account_connection
 
 
 def _tools_stdout(tool_names: list[str]) -> str:
@@ -26,7 +27,7 @@ def test_probe_integration_reports_not_configured_without_command_env():
     assert result.status == "not_configured"
     assert result.configured is False
     assert result.compatible is False
-    assert result.command_env == "MEMORYCOLLECTOR_MCP_GMAIL_COMMAND"
+    assert result.command_env == "MEMORYCOLLECTION_MCP_GMAIL_COMMAND"
     assert result.expected_tools == ("gmail.search_memory",)
 
 
@@ -34,9 +35,9 @@ def test_probe_integration_reports_google_oauth_configured_without_mcp_command()
     result = probe_integration_connector(
         "gmail",
         environ={
-            "MEMORYCOLLECTOR_GOOGLE_CLIENT_ID": "client-id",
-            "MEMORYCOLLECTOR_GOOGLE_CLIENT_SECRET": "client-secret",
-            "MEMORYCOLLECTOR_GOOGLE_REFRESH_TOKEN": "refresh-token",
+            "MEMORYCOLLECTION_GOOGLE_CLIENT_ID": "client-id",
+            "MEMORYCOLLECTION_GOOGLE_CLIENT_SECRET": "client-secret",
+            "MEMORYCOLLECTION_GOOGLE_REFRESH_TOKEN": "refresh-token",
         },
     )
 
@@ -46,7 +47,7 @@ def test_probe_integration_reports_google_oauth_configured_without_mcp_command()
     assert result.compatible is True
     assert result.server_reachable is False
     assert result.auth_status == "configured"
-    assert result.auth_token_env == "MEMORYCOLLECTOR_GOOGLE_REFRESH_TOKEN"
+    assert result.auth_token_env == "MEMORYCOLLECTION_GOOGLE_REFRESH_TOKEN"
 
 
 def test_probe_integration_reports_authenticated_notion_api_token(monkeypatch):
@@ -58,10 +59,10 @@ def test_probe_integration_reports_authenticated_notion_api_token(monkeypatch):
         token_env = "NOTION_API_TOKEN"
         workspace_name = "Memory Workspace"
         workspace_id = "workspace-1"
-        bot_name = "MemoryCollector"
+        bot_name = "MemoryCollection"
 
     monkeypatch.setattr(
-        "memorycollector.integrations.diagnostics.probe_notion_api_connection",
+        "memorycollection.integrations.diagnostics.probe_notion_api_connection",
         lambda **kwargs: FakeNotionAuthResult(),
         raising=False,
     )
@@ -83,7 +84,7 @@ def test_probe_integration_reports_compatible_for_matching_app_tool():
 
     result = probe_integration_connector(
         "gmail",
-        environ={"MEMORYCOLLECTOR_MCP_GMAIL_COMMAND": "npx --yes fake-gmail-mcp"},
+        environ={"MEMORYCOLLECTION_MCP_GMAIL_COMMAND": "npx --yes fake-gmail-mcp"},
         process_runner=fake_runner,
     )
 
@@ -99,7 +100,7 @@ def test_probe_integration_uses_process_environment_by_default(monkeypatch):
     def fake_runner(command, **kwargs):
         return subprocess.CompletedProcess(command, 0, stdout=_tools_stdout(["gmail.search_memory"]), stderr="")
 
-    monkeypatch.setenv("MEMORYCOLLECTOR_MCP_GMAIL_COMMAND", "npx --yes fake-gmail-mcp")
+    monkeypatch.setenv("MEMORYCOLLECTION_MCP_GMAIL_COMMAND", "npx --yes fake-gmail-mcp")
 
     result = probe_integration_connector("gmail", process_runner=fake_runner)
 
@@ -114,9 +115,9 @@ def test_probe_integration_resolves_windows_style_npx_command(monkeypatch):
         captured["command"] = command
         return subprocess.CompletedProcess(command, 0, stdout=_tools_stdout(["gmail.search_memory"]), stderr="")
 
-    monkeypatch.setenv("MEMORYCOLLECTOR_MCP_GMAIL_COMMAND", "npx --yes fake-gmail-mcp")
+    monkeypatch.setenv("MEMORYCOLLECTION_MCP_GMAIL_COMMAND", "npx --yes fake-gmail-mcp")
     monkeypatch.setattr(
-        "memorycollector.integrations.mcp_client.shutil.which",
+        "memorycollection.integrations.mcp_client.shutil.which",
         lambda executable: r"C:\Program Files\nodejs\npx.cmd" if executable == "npx" else None,
     )
 
@@ -138,7 +139,7 @@ def test_probe_integration_accepts_official_github_server_tools():
 
     result = probe_integration_connector(
         "github",
-        environ={"MEMORYCOLLECTOR_MCP_GITHUB_COMMAND": "npx --yes @modelcontextprotocol/server-github"},
+        environ={"MEMORYCOLLECTION_MCP_GITHUB_COMMAND": "npx --yes @modelcontextprotocol/server-github"},
         process_runner=fake_runner,
     )
 
@@ -161,7 +162,7 @@ def test_probe_integration_reports_authenticated_github_account(monkeypatch):
         return subprocess.CompletedProcess(command, 0, stdout=_tools_stdout(tool_names), stderr="")
 
     monkeypatch.setattr(
-        "memorycollector.integrations.diagnostics.probe_github_account_connection",
+        "memorycollection.integrations.diagnostics.probe_github_account_connection",
         lambda **kwargs: GitHubAuthResult(
             configured=True,
             authenticated=True,
@@ -176,7 +177,7 @@ def test_probe_integration_reports_authenticated_github_account(monkeypatch):
     result = probe_integration_connector(
         "github",
         environ={
-            "MEMORYCOLLECTOR_MCP_GITHUB_COMMAND": "npx --yes @modelcontextprotocol/server-github",
+            "MEMORYCOLLECTION_MCP_GITHUB_COMMAND": "npx --yes @modelcontextprotocol/server-github",
             "GITHUB_PERSONAL_ACCESS_TOKEN": "test-token",
         },
         process_runner=fake_runner,
@@ -188,3 +189,76 @@ def test_probe_integration_reports_authenticated_github_account(monkeypatch):
     assert result.auth_account_url == "https://github.com/riderdecade"
     assert result.auth_scopes == ("repo", "read:user")
     assert result.auth_token_env == "GITHUB_PERSONAL_ACCESS_TOKEN"
+
+
+def test_probe_integration_forwards_timeout_to_github_auth_probe(monkeypatch):
+    captured: dict[str, float] = {}
+
+    def fake_github_probe(**kwargs):
+        captured["timeout_seconds"] = kwargs["timeout_seconds"]
+        return GitHubAuthResult(
+            configured=True,
+            authenticated=False,
+            status="auth_error",
+            detail="socket access denied",
+            token_env="GITHUB_PERSONAL_ACCESS_TOKEN",
+        )
+
+    monkeypatch.setattr(
+        "memorycollection.integrations.diagnostics.probe_github_account_connection",
+        fake_github_probe,
+    )
+
+    result = probe_integration_connector(
+        "github",
+        environ={"GITHUB_PERSONAL_ACCESS_TOKEN": "test-token"},
+        timeout_seconds=1.5,
+    )
+
+    assert captured["timeout_seconds"] == 1.5
+    assert result.auth_status == "auth_error"
+
+
+def test_probe_integration_skips_mcp_probe_when_github_auth_fails(monkeypatch):
+    def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("MCP subprocess should not start after GitHub auth_error")
+
+    monkeypatch.setattr(
+        "memorycollection.integrations.diagnostics.probe_github_account_connection",
+        lambda **kwargs: GitHubAuthResult(
+            configured=True,
+            authenticated=False,
+            status="auth_error",
+            detail="socket access denied",
+            token_env="GITHUB_PERSONAL_ACCESS_TOKEN",
+        ),
+    )
+
+    result = probe_integration_connector(
+        "github",
+        environ={
+            "GITHUB_PERSONAL_ACCESS_TOKEN": "test-token",
+            "MEMORYCOLLECTION_MCP_GITHUB_COMMAND": "npx --yes @modelcontextprotocol/server-github",
+        },
+        process_runner=fail_if_called,
+    )
+
+    assert result.status == "auth_error"
+    assert result.server_reachable is False
+    assert result.auth_status == "auth_error"
+
+
+def test_probe_github_account_connection_reports_url_errors_without_traceback():
+    def fake_urlopen(*_args, **_kwargs):
+        raise error.URLError(PermissionError("socket access denied"))
+
+    result = probe_github_account_connection(
+        environ={"GITHUB_PERSONAL_ACCESS_TOKEN": "test-token"},
+        urlopen_runner=fake_urlopen,
+    )
+
+    assert result.configured is True
+    assert result.authenticated is False
+    assert result.status == "auth_error"
+    assert "GitHub API request failed" in result.detail
+    assert result.token_env == "GITHUB_PERSONAL_ACCESS_TOKEN"

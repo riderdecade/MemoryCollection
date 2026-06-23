@@ -1,157 +1,182 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>MemoryCollector</title>
-    <link rel="stylesheet" href="/styles.css?v=20260608-4" />
+    <title>MemoryCollection</title>
+    <link rel="stylesheet" href="/styles.css?v=20260612-desktop-4" />
   </head>
   <body>
-    <header class="topbar">
-      <div class="brand-lockup">
-        <div class="brand-mark" aria-hidden="true">
-          <i data-lucide="database"></i>
+    <div class="recording-frame">
+      <header class="topbar desktop-demo-shell">
+        <div class="brand-lockup">
+          <div class="brand-mark" aria-hidden="true">
+            <i data-lucide="sparkles"></i>
+          </div>
+          <div>
+            <p class="eyebrow" data-i18n="brand.eyebrow">AI Memory Operations Platform</p>
+            <h1>MemoryCollection</h1>
+            <p class="brand-subtitle" data-i18n="brand.subtitle">Unify memory across foundation models, apps, and agent ecosystems.</p>
+          </div>
         </div>
-        <div>
-          <p class="eyebrow">Local Memory Library</p>
-          <h1>Memory Collection</h1>
+        <div class="topbar-meta" aria-label="Application status">
+          <div class="demo-mode-toggle" id="demoModeToggle" aria-label="Demo mode">
+            <button class="active" type="button" data-demo-mode="library" data-i18n="demo.library">Library</button>
+            <button type="button" data-demo-mode="evidence" data-i18n="demo.evidence">Evidence</button>
+            <button type="button" data-demo-mode="handoff" data-i18n="demo.handoff">Handoff</button>
+          </div>
+          <label class="language-selector" for="languageSelect">
+            <span data-i18n="language.label">Language</span>
+            <select id="languageSelect" aria-label="Language">
+              <option value="en" selected>English</option>
+              <option value="zh">中文</option>
+            </select>
+          </label>
+          <div class="status-pill" id="apiStatus" data-i18n="status.connecting">Connecting</div>
         </div>
-      </div>
-      <div class="topbar-meta" aria-label="Application status">
-        <div class="status-pill" id="apiStatus">Connecting</div>
-      </div>
-    </header>
+      </header>
 
-    <main class="memory-shell">
-      <section class="memory-library" id="memoryLibrary" aria-labelledby="memoryLibraryTitle">
-        <div class="mobile-view-toggle" id="memoryMobileModeToggle" aria-label="Memory workspace view">
-          <button class="active" type="button" data-mobile-mode="browse">Browse</button>
-          <button type="button" data-mobile-mode="edit">Edit</button>
-        </div>
-        <div class="memory-workbench" id="memoryWorkbench">
-          <aside class="memory-index" aria-label="Memory records">
-            <div class="panel-heading">
-              <div>
-                <p class="eyebrow">Library</p>
-                <h2 id="memoryLibraryTitle">Memory Library</h2>
+      <main class="memory-shell">
+        <section class="demo-command-center" aria-label="MemoryCollection desktop overview">
+          <div class="demo-command-copy">
+            <p class="eyebrow" data-i18n="hero.eyebrow">Unified Memory Control Plane</p>
+            <h2 data-i18n="hero.title">Trusted memory for every AI workflow.</h2>
+            <p class="hero-copy" data-i18n="hero.copy">Capture, audit, and hand off durable context across models, apps, and ecosystems without losing provenance or control.</p>
+            <div class="hero-proof-strip" aria-label="MemoryCollection platform guarantees">
+              <span data-i18n="hero.proof.local">Local-first vault</span>
+              <span data-i18n="hero.proof.trace">Source-level traceability</span>
+              <span data-i18n="hero.proof.handoff">Agent-ready handoff</span>
+            </div>
+          </div>
+          <div class="memory-signal-rail" id="memorySignalRail" aria-label="Memory operation signals"></div>
+        </section>
+
+        <section class="memory-library" id="memoryLibrary" aria-labelledby="memoryLibraryTitle">
+          <div class="memory-workbench" id="memoryWorkbench">
+            <aside class="memory-index" aria-label="Memory records" data-i18n-aria-label="library.recordsAria">
+              <div class="panel-heading">
+                <div>
+                  <p class="eyebrow" data-i18n="library.eyebrow">Library</p>
+                  <h2 id="memoryLibraryTitle" data-i18n="library.title">Memory Library</h2>
+                </div>
+                <button class="icon-button" id="refreshMemoryLibraryButton" type="button" title="Refresh memory library" aria-label="Refresh memory library" data-i18n-title="library.refresh" data-i18n-aria-label="library.refresh">
+                  <i data-lucide="refresh-cw"></i>
+                </button>
               </div>
-              <button class="icon-button" id="refreshMemoryLibraryButton" type="button" title="Refresh memory library" aria-label="Refresh memory library">
-                <i data-lucide="refresh-cw"></i>
-              </button>
-            </div>
 
-            <div class="memory-summary-grid" id="memorySummaryStats" aria-label="Memory library summary"></div>
+              <div class="memory-summary-grid" id="memorySummaryStats" aria-label="Memory library summary" data-i18n-aria-label="library.summaryAria"></div>
 
-            <div class="memory-search">
-              <i data-lucide="search" aria-hidden="true"></i>
-              <label class="sr-only" for="memorySearchInput">Search memory records</label>
-              <input id="memorySearchInput" type="search" placeholder="Search memory records" autocomplete="off" />
-            </div>
-
-            <div class="memory-library-toolbar" aria-label="Memory library filters">
-              <label>
-                <span>Source</span>
-                <select id="memorySourceFilter">
-                  <option value="all">All sources</option>
-                </select>
-              </label>
-              <label>
-                <span>Time</span>
-                <select id="memoryTimeFilter">
-                  <option value="all">All time</option>
-                  <option value="today">Today</option>
-                  <option value="week">Last 7 days</option>
-                  <option value="month">Last 30 days</option>
-                  <option value="older">Older</option>
-                </select>
-              </label>
-              <label>
-                <span>Group</span>
-                <select id="memoryGroupMode">
-                  <option value="source">Source</option>
-                  <option value="time">Time</option>
-                  <option value="none">None</option>
-                </select>
-              </label>
-              <label>
-                <span>Sort</span>
-                <select id="memorySortOrder">
-                  <option value="newest">Newest first</option>
-                  <option value="oldest">Oldest first</option>
-                </select>
-              </label>
-            </div>
-
-            <div class="source-atlas" id="sourceAtlas" aria-label="Source quick filters"></div>
-
-            <div class="memory-record-count" id="memoryRecordCount" aria-live="polite"></div>
-            <div id="memoryRecordList" class="memory-record-list"></div>
-          </aside>
-
-          <form id="memoryEditorForm" class="memory-editor" aria-label="Selected memory editor">
-            <div class="memory-detail-header">
-              <div>
-                <p class="eyebrow">Selected Record</p>
-                <h2 id="selectedMemoryTitle">No record selected</h2>
-                <div id="selectedMemoryMeta" class="selected-memory-meta"></div>
+              <div class="memory-search">
+                <i data-lucide="search" aria-hidden="true"></i>
+                <label class="sr-only" for="memorySearchInput" data-i18n="library.search">Search memory records</label>
+                <input id="memorySearchInput" type="search" placeholder="Search memory records" data-i18n-placeholder="library.search" autocomplete="off" />
               </div>
-              <div class="save-state" id="saveStateIndicator" aria-live="polite">Idle</div>
-            </div>
 
-            <div class="editor-control-row">
-              <div class="editor-mode-toggle" id="editorModeToggle" aria-label="Editor mode">
-                <button class="active" type="button" data-editor-mode="edit">Write</button>
-                <button type="button" data-editor-mode="preview">Preview</button>
-              </div>
-              <div class="editor-meta-bar" id="editorMetaBar" aria-live="polite"></div>
-            </div>
-
-            <div id="memoryEditorEmpty" class="memory-editor-empty">No memory record selected.</div>
-            <input id="memoryEditorId" type="hidden" />
-
-            <div class="editor-write-pane" id="editorWritePane">
-              <div class="editor-grid">
-                <label class="field">
-                  <span>Title</span>
-                  <input id="memoryEditorTitle" type="text" />
+              <div class="memory-library-toolbar" aria-label="Memory library filters" data-i18n-aria-label="library.filtersAria">
+                <label>
+                  <span data-i18n="filter.source">Source</span>
+                  <select id="memorySourceFilter">
+                    <option value="all" data-i18n="filter.allSources">All sources</option>
+                  </select>
                 </label>
-                <label class="field">
-                  <span>Tags</span>
-                  <input id="memoryEditorTags" type="text" placeholder="tag1, tag2" />
+                <label>
+                  <span data-i18n="filter.time">Time</span>
+                  <select id="memoryTimeFilter">
+                    <option value="all" data-i18n="filter.allTime">All time</option>
+                    <option value="today" data-i18n="time.today">Today</option>
+                    <option value="week" data-i18n="time.week">Last 7 days</option>
+                    <option value="month" data-i18n="time.month">Last 30 days</option>
+                    <option value="older" data-i18n="time.older">Older</option>
+                  </select>
+                </label>
+                <label>
+                  <span data-i18n="filter.group">Group</span>
+                  <select id="memoryGroupMode">
+                    <option value="source" data-i18n="filter.source">Source</option>
+                    <option value="time" data-i18n="filter.time">Time</option>
+                    <option value="none" data-i18n="filter.none">None</option>
+                  </select>
+                </label>
+                <label>
+                  <span data-i18n="filter.sort">Sort</span>
+                  <select id="memorySortOrder">
+                    <option value="newest" data-i18n="filter.newest">Newest first</option>
+                    <option value="oldest" data-i18n="filter.oldest">Oldest first</option>
+                  </select>
                 </label>
               </div>
 
-              <label class="field">
-                <span>Summary</span>
-                <textarea id="memoryEditorSummary" rows="4"></textarea>
-              </label>
+              <div class="source-atlas" id="sourceAtlas" aria-label="Source quick filters" data-i18n-aria-label="library.sourceQuickFilters"></div>
 
-              <label class="field field-main">
-                <span>Text</span>
-                <textarea id="memoryEditorText" rows="18"></textarea>
-              </label>
-            </div>
+              <div class="memory-record-count" id="memoryRecordCount" aria-live="polite"></div>
+              <div id="memoryRecordList" class="memory-record-list"></div>
+            </aside>
 
-            <div class="editor-preview-pane" id="editorPreviewPane" hidden></div>
+            <form id="memoryEditorForm" class="memory-editor record-cockpit" data-cockpit="recordCockpit" aria-label="Selected memory editor" data-i18n-aria-label="editor.aria">
+              <div class="memory-detail-header">
+                <div>
+                  <p class="eyebrow" data-i18n="editor.eyebrow">Record Workspace</p>
+                  <h2 id="selectedMemoryTitle" data-i18n="editor.noSelectionTitle">No record selected</h2>
+                  <div id="selectedMemoryMeta" class="selected-memory-meta"></div>
+                </div>
+                <div class="save-state" id="saveStateIndicator" aria-live="polite" data-state="idle" data-i18n="state.idle">Idle</div>
+              </div>
 
-            <div class="memory-actions">
-              <button class="primary-button" type="submit">
-                <i data-lucide="save"></i>
-                <span>Save Record</span>
-              </button>
-              <button class="danger-button" id="deleteMemoryRecordButton" type="button">
-                <i data-lucide="trash-2"></i>
-                <span>Delete Record</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      </section>
-    </main>
+              <div class="editor-control-row">
+                <div class="editor-mode-toggle" id="editorModeToggle" aria-label="Editor mode">
+                  <button class="active" type="button" data-editor-mode="edit" data-i18n="editor.write">Write</button>
+                  <button type="button" data-editor-mode="preview" data-i18n="editor.preview">Preview</button>
+                </div>
+                <div class="editor-meta-bar" id="editorMetaBar" aria-live="polite"></div>
+              </div>
 
-    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+              <div id="memoryEditorEmpty" class="memory-editor-empty" data-i18n="editor.empty">No memory record selected.</div>
+              <input id="memoryEditorId" type="hidden" />
+
+              <div class="editor-write-pane" id="editorWritePane">
+                <div class="editor-grid">
+                  <label class="field">
+                    <span data-i18n="field.title">Title</span>
+                    <input id="memoryEditorTitle" type="text" />
+                  </label>
+                  <label class="field">
+                    <span data-i18n="field.tags">Tags</span>
+                    <input id="memoryEditorTags" type="text" placeholder="tag1, tag2" data-i18n-placeholder="field.tagsPlaceholder" />
+                  </label>
+                </div>
+
+                <label class="field">
+                  <span data-i18n="field.summary">Summary</span>
+                  <textarea id="memoryEditorSummary" rows="4"></textarea>
+                </label>
+
+                <label class="field field-main">
+                  <span data-i18n="field.text">Text</span>
+                  <textarea id="memoryEditorText" rows="18"></textarea>
+                </label>
+              </div>
+
+              <div class="editor-preview-pane" id="editorPreviewPane" hidden></div>
+
+              <div class="memory-actions">
+                <button class="primary-button" type="submit">
+                  <i data-lucide="save"></i>
+                  <span data-i18n="action.save">Save Record</span>
+                </button>
+                <button class="danger-button" id="deleteMemoryRecordButton" type="button">
+                  <i data-lucide="trash-2"></i>
+                  <span data-i18n="action.delete">Delete Record</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </section>
+      </main>
+
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </div>
 
     <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
-    <script src="/app.js?v=20260608-4"></script>
+    <script src="/app.js?v=20260612-desktop-4"></script>
   </body>
 </html>

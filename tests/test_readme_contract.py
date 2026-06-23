@@ -16,15 +16,15 @@ def test_readme_documents_english_setup_and_primary_migrations():
         "## Provider Support",
           "Pure Memory Package",
         "job progress",
-        ".\\skills\\memorycollector-skill\\scripts\\start_debug_chrome.ps1",
-        "python -m memorycollector.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs",
-        "python -m memorycollector.cli onboarding --source-provider chatgpt --target-provider gemini --target-provider deepseek",
-        "python -m memorycollector.cli collect-integration --connector github --query memory",
+        ".\\skills\\memorycollection-skill\\scripts\\start_debug_chrome.ps1",
+        "python -m memorycollection.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs",
+        "python -m memorycollection.cli onboarding --source-provider chatgpt --target-provider gemini --target-provider deepseek",
+        "python -m memorycollection.cli collect-integration --connector github --query memory",
         "--source-provider gemini --target-provider chatgpt --target-provider deepseek",
         "--source-provider chatgpt --target-provider gemini --target-provider deepseek",
         "OpenCLI is optional",
         "USER_ACTION_REQUIRED",
-        "src/memorycollector/provider_profiles.py",
+        "src/memorycollection/provider_profiles.py",
     ]
 
     for snippet in required_snippets:
@@ -57,8 +57,8 @@ def test_readme_documents_english_privacy_and_future_extension_points():
         "MCP",
         "memory_backends",
         "ProviderAutomationProfile",
-        "src/memorycollector/memory_normalization.py",
-        "src/memorycollector/automation/jobs.py",
+        "src/memorycollection/memory_normalization.py",
+        "src/memorycollection/automation/jobs.py",
     ]
 
     for snippet in required_snippets:
@@ -69,13 +69,13 @@ def test_readme_zh_documents_setup_and_extension_points():
     text = README_ZH.read_text(encoding="utf-8")
 
     required_snippets = [
-        "# MemoryCollector 中文说明",
+        "# MemoryCollection 中文说明",
         "不是聊天记录导出器",
         "OpenCLI 是可选项",
         "Pure Memory Package",
         "job 进度",
-        "python -m memorycollector.cli onboarding --source-provider chatgpt --target-provider gemini --target-provider deepseek",
-        "python -m memorycollector.cli collect-integration --connector github --query memory",
+        "python -m memorycollection.cli onboarding --source-provider chatgpt --target-provider gemini --target-provider deepseek",
+        "python -m memorycollection.cli collect-integration --connector github --query memory",
         "--source-provider gemini --target-provider chatgpt --target-provider deepseek",
         "--source-provider chatgpt --target-provider gemini --target-provider deepseek",
         "USER_ACTION_REQUIRED",
@@ -94,9 +94,9 @@ def test_readme_zh_documents_setup_and_extension_points():
         "POST /api/integrations/{connector_id}/collect",
         "Slack、LinkedIn、Notion、Google Drive 和 Calendar",
         "自研记忆系统",
-        "src/memorycollector/provider_profiles.py",
-          "src/memorycollector/memory_normalization.py",
-        "src/memorycollector/automation/jobs.py",
+        "src/memorycollection/provider_profiles.py",
+          "src/memorycollection/memory_normalization.py",
+        "src/memorycollection/automation/jobs.py",
     ]
 
     for snippet in required_snippets:

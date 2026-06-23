@@ -5,9 +5,12 @@ __pycache__/
 build/
 dist/
 .pytest_cache/
+.pytest_tmp_current/
+.pytest_tmp_goal_*/
 .ruff_cache/
 
 runtime/
+Microsoft/
 data/memory_store.json
 data/*.bak
 !data/.gitkeep

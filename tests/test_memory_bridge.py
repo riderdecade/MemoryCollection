@@ -1,9 +1,8 @@
 """Tests for the MemoryBridge low-coupling interface."""
 from __future__ import annotations
 
-from memorycollector.memory_bridge import (
+from memorycollection.memory_bridge import (
     BridgeConfig,
-    MemoryArchitecture,
     MemoryBridge,
     MemoryResult,
     get_bridge,

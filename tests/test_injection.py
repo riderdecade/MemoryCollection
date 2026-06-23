@@ -1,7 +1,7 @@
-from memorycollector.automation.collector import build_snapshot_from_automation
-from memorycollector.automation.jobs import AutomationResponse
-from memorycollector.models import MemorySnapshot
-from memorycollector.transfer import build_transfer_prompt
+from memorycollection.automation.collector import build_snapshot_from_automation
+from memorycollection.automation.jobs import AutomationResponse
+from memorycollection.models import MemorySnapshot
+from memorycollection.transfer import build_transfer_prompt
 
 
 def test_automation_snapshot_preserves_raw_turns_and_normalized_memory():

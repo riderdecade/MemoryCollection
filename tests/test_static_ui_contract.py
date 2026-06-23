@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from memorycollector.local_env import PROJECT_ROOT
+from memorycollection.local_env import PROJECT_ROOT
 
 
 def test_static_ui_is_memory_library_only():
@@ -18,7 +18,8 @@ def test_static_ui_is_memory_library_only():
     assert "Linked Apps" not in html
     assert "Manual Capture" not in html
     assert "Handoff Prompt" not in html
-    assert "/api/memory-library/records" in js
+    assert "/api/memory-library/records?include_text=false" in js
+    assert "/api/memory-library/records/${encodeURIComponent(memoryId)}" in js
     assert "created_at" in js
     assert "source_id" in js
     assert "/api/providers" not in js

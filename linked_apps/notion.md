@@ -18,7 +18,7 @@ Store a Notion API token in:
 NOTION_API_TOKEN=<your-token>
 ```
 
-MemoryCollector accepts a Notion API token from either:
+MemoryCollection accepts a Notion API token from either:
 
 - a Notion personal access token (user-scoped)
 - an internal connection installation token (workspace-scoped bot)
@@ -30,7 +30,7 @@ Choose one of these:
 1. Personal access token: simplest for a personal script, CLI workflow, or trusted local tool acting as you.
 2. Internal connection token: better when you want a dedicated workspace bot with explicitly shared pages and databases.
 
-MemoryCollector works with either as long as the token can read the content you want to collect.
+MemoryCollection works with either as long as the token can read the content you want to collect.
 
 ## How to create it
 
@@ -79,12 +79,12 @@ API-assisted local write:
 
 - `PUT /api/integrations/notion/link`
 
-## Verify with MemoryCollector
+## Verify with MemoryCollection
 
 ```powershell
-python -m memorycollector.cli probe-integration --connector notion
-python -m memorycollector.cli collect-integration --connector notion --query memory --save
-python -m memorycollector.cli collect-integration --connector notion --query 申请季 --save
+python -m memorycollection.cli probe-integration --connector notion
+python -m memorycollection.cli collect-integration --connector notion --query memory --save
+python -m memorycollection.cli collect-integration --connector notion --query 申请季 --save
 ```
 
 Start with a targeted query such as a project, workspace, or topic keyword. Broad no-query collection can be much slower because the connector may read block content for multiple recent pages and databases.
@@ -105,7 +105,7 @@ Expected behavior:
 ## Related files and commands
 
 - `local.env.example`
-- `src/memorycollector/integrations/notion.py`
-- `python -m memorycollector.cli integrations`
-- `python -m memorycollector.cli probe-integration --connector notion`
-- `python -m memorycollector.cli collect-integration --connector notion --query memory --save`
+- `src/memorycollection/integrations/notion.py`
+- `python -m memorycollection.cli integrations`
+- `python -m memorycollection.cli probe-integration --connector notion`
+- `python -m memorycollection.cli collect-integration --connector notion --query memory --save`

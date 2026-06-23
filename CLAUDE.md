@@ -1,10 +1,10 @@
-# MemoryCollector — Agent Guide
+# MemoryCollection — Agent Guide
 
-> For web LLM migration tasks (CDP browser automation), also load `MemoryCollectorSkill` from `skills/memorycollector-skill/` for step-by-step workflow instructions.
+> For web LLM migration tasks (CDP browser automation), also load `MemoryCollectionSkill` from `skills/memorycollection-skill/` for step-by-step workflow instructions.
 
-## What MemoryCollector Does
+## What MemoryCollection Does
 
-MemoryCollector is a local-first tool for **migrating durable AI memory between web LLMs** and **extracting personal-context memory from external apps** (Notion, GitHub, Gmail, etc.). It is designed to be **mounted by an AI agent** — the agent reads this guide, discovers capabilities, and executes workflows on behalf of the user.
+MemoryCollection is a local-first tool for **migrating durable AI memory between web LLMs** and **extracting personal-context memory from external apps** (Notion, GitHub, Gmail, etc.). It is designed to be **mounted by an AI agent** — the agent reads this guide, discovers capabilities, and executes workflows on behalf of the user.
 
 Two independent workflows:
 
@@ -19,15 +19,15 @@ Two independent workflows:
 
 ```powershell
 # The single most important command — tells you AND the agent what's possible
-python -m memorycollector.cli capabilities
-python -m memorycollector.cli capabilities --json
+python -m memorycollection.cli capabilities
+python -m memorycollection.cli capabilities --json
 
 # See which external apps are connectable
-python -m memorycollector.cli integrations
+python -m memorycollection.cli integrations
 
 # Check if a specific app is already linked
-python -m memorycollector.cli probe-integration --connector notion
-python -m memorycollector.cli probe-integration --connector github
+python -m memorycollection.cli probe-integration --connector notion
+python -m memorycollection.cli probe-integration --connector github
 ```
 
 The `capabilities` output covers 5 domains: web LLM migration, external app memory, local memory library, environment, and agent surface.
@@ -47,13 +47,13 @@ Each app needs credentials stored in `local.env` (git-ignored):
 | **Notion** | `NOTION_API_TOKEN` | [Notion integrations page](https://www.notion.so/my-integrations) → create internal integration or personal access token → share pages with the integration |
 | **GitHub** | `GITHUB_PERSONAL_ACCESS_TOKEN` | GitHub Settings → Developer settings → Personal access tokens → Fine-grained token with read-only repo access |
 | **Gmail** | Google OAuth JSON | [Google Cloud Console](https://console.cloud.google.com/) → create OAuth 2.0 desktop client → download JSON |
-| **Slack / LinkedIn / Google Drive** | MCP server config | Install the MCP server separately; MemoryCollector connects through it |
+| **Slack / LinkedIn / Google Drive** | MCP server config | Install the MCP server separately; MemoryCollection connects through it |
 
 Detailed guides: `linked_apps/notion.md`, `linked_apps/github.md`, `linked_apps/README.md`
 
 Verify the link worked:
 ```powershell
-python -m memorycollector.cli probe-integration --connector notion
+python -m memorycollection.cli probe-integration --connector notion
 # Should show: status=authenticated, auth_account_name=...
 ```
 
@@ -61,11 +61,11 @@ python -m memorycollector.cli probe-integration --connector notion
 
 ```powershell
 # Extract consolidated raw data for a query (preferred — single record per query)
-python -m memorycollector.cli collect-memory --connector notion --query 找实习 --save
-python -m memorycollector.cli collect-memory --connector github --query Glucose --save
+python -m memorycollection.cli collect-memory --connector notion --query 找实习 --save
+python -m memorycollection.cli collect-memory --connector github --query Glucose --save
 
 # For debugging: see individual per-page/per-repo records
-python -m memorycollector.cli collect-integration --connector notion --query 找实习 --no-save
+python -m memorycollection.cli collect-integration --connector notion --query 找实习 --no-save
 ```
 
 What this does:
@@ -110,7 +110,7 @@ open(store_path, "w", encoding="utf-8").write(json.dumps(data, ensure_ascii=Fals
 
 When HMS is configured (`MEMORY_ARCHITECTURE_BACKEND=hms` in `local.env`):
 ```python
-from memorycollector.memory_bridge import get_bridge
+from memorycollection.memory_bridge import get_bridge
 bridge = get_bridge()
 bridge.push_records([record_dict])
 ```
@@ -134,26 +134,26 @@ bridge.push_records([record_dict])
 
 ```powershell
 # 1. Start debug Chrome (user-visible browser)
-.\skills\memorycollector-skill\scripts\start_debug_chrome.ps1
+.\skills\memorycollection-skill\scripts\start_debug_chrome.ps1
 
 # 2. Verify (Chrome must be started with --remote-debugging-port=9222)
 Invoke-RestMethod -Uri "http://127.0.0.1:9222/json/version"
-python -m memorycollector.cli cdp-status
+python -m memorycollection.cli cdp-status
 # Attach from Playwright:
 # browser = playwright.chromium.connect_over_cdp("http://127.0.0.1:9222")
 
 # 3. Check logins
-python -m memorycollector.cli check-logins --provider chatgpt --provider gemini
+python -m memorycollection.cli check-logins --provider chatgpt --provider gemini
 
 # 4. Full migration (collect from source → inject to targets)
 # NOTE: migrate-fresh handles the full pipeline but may need per-target timeout tuning
-python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider gemini --target-provider chatgpt --target-provider deepseek --raw-dir runtime/agent_runs --transport cdp
+python -m memorycollection.cli migrate-fresh --store data/memory_store.json --source-provider gemini --target-provider chatgpt --target-provider deepseek --raw-dir runtime/agent_runs --transport cdp
 
 # Or phased (recommended for debugging):
-python -m memorycollector.cli cdp-open --provider chatgpt
-python -m memorycollector.cli cdp-collect --store data/memory_store.json --provider chatgpt --raw-file runtime/agent_runs/chatgpt_memory.md
-python -m memorycollector.cli build-prompt --store data/memory_store.json --snapshot-id <id> --target-provider grok --output-file runtime/agent_runs/transfer_grok.txt
-python -m memorycollector.cli cdp-inject --store data/memory_store.json --snapshot-id <id> --target-provider grok --prompt-file runtime/agent_runs/transfer_grok.txt
+python -m memorycollection.cli cdp-open --provider chatgpt
+python -m memorycollection.cli cdp-collect --store data/memory_store.json --provider chatgpt --raw-file runtime/agent_runs/chatgpt_memory.md
+python -m memorycollection.cli build-prompt --store data/memory_store.json --snapshot-id <id> --target-provider grok --output-file runtime/agent_runs/transfer_grok.txt
+python -m memorycollection.cli cdp-inject --store data/memory_store.json --snapshot-id <id> --target-provider grok --prompt-file runtime/agent_runs/transfer_grok.txt
 ```
 
 ## Capability Matrix
@@ -198,13 +198,13 @@ python -m memorycollector.cli cdp-inject --store data/memory_store.json --snapsh
 
 ```powershell
 # View all stored records
-python -m memorycollector.cli memory-records --store data/memory_store.json
+python -m memorycollection.cli memory-records --store data/memory_store.json
 
 # List snapshots
-python -m memorycollector.cli snapshots --store data/memory_store.json
+python -m memorycollection.cli snapshots --store data/memory_store.json
 
 # List integration memory
-python -m memorycollector.cli memory-records  # shows both snapshot and integration records
+python -m memorycollection.cli memory-records  # shows both snapshot and integration records
 ```
 
 The static UI at `static/` is a viewer/editor for the memory library — it does NOT perform extraction or migration.
@@ -214,7 +214,7 @@ The static UI at `static/` is a viewer/editor for the memory library — it does
 ## Architecture (for agents that need to understand the codebase)
 
 ```
-src/memorycollector/
+src/memorycollection/
 ├── web_llm/            # Provider profiles, question packs, transfer, extraction
 ├── integrations/       # External app connectors (Notion, GitHub, Gmail, Slack...)
 ├── local_memory/       # JSON file-backed stores (snapshots + integration records)

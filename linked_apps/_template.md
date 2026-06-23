@@ -2,7 +2,7 @@
 
 ## What this connector does
 
-Describe what MemoryCollector reads from this app.
+Describe what MemoryCollection reads from this app.
 
 ## Recommended credential
 
@@ -20,7 +20,7 @@ Document the smallest realistic permission set.
 
 Show the `local.env` entry and any supported link API.
 
-## Verify with MemoryCollector
+## Verify with MemoryCollection
 
 Provide `probe-integration` and `collect-integration` commands.
 

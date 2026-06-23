@@ -2,7 +2,7 @@
 
 ## 这个 connector 做什么
 
-说明 MemoryCollector 会从这个 app 读取哪些内容。
+说明 MemoryCollection 会从这个 app 读取哪些内容。
 
 ## 推荐凭证
 
@@ -20,7 +20,7 @@
 
 给出 `local.env` 写法，以及支持的 link API。
 
-## 用 MemoryCollector 验证
+## 用 MemoryCollection 验证
 
 提供 `probe-integration` 和 `collect-integration` 命令。
 

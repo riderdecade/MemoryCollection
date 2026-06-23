@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from memorycollector.integration_memory import JsonIntegrationMemoryStore, normalize_integration_record
-from memorycollector.integrations import IntegrationRecord
+from memorycollection.integration_memory import JsonIntegrationMemoryStore, normalize_integration_record
+from memorycollection.integrations import IntegrationRecord
 
 
 def test_normalize_integration_record_preserves_source_time_and_provenance():
@@ -9,7 +9,7 @@ def test_normalize_integration_record_preserves_source_time_and_provenance():
         source_id="github",
         record_id="repo-1",
         title="Repository memory",
-        text="User commits frequently to MemoryCollector.",
+        text="User commits frequently to MemoryCollection.",
         created_at="2026-05-20T00:00:00+00:00",
         url="https://github.com/example/repo",
         metadata={"source_type": "github_mcp", "provenance": "github.get_repositories"},

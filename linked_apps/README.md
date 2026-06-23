@@ -1,11 +1,11 @@
 # Linked App Setup Guides
 
-This directory is the public setup-guide surface for token-backed and account-backed MemoryCollector connectors. It is meant for both users and mounted agents.
+This directory is the public setup-guide surface for token-backed and account-backed MemoryCollection connectors. It is meant for both users and mounted agents.
 
 Current guides:
 
-- `linked_apps/github.md`: create and configure a GitHub personal access token for repository memory collection.
-- `linked_apps/notion.md`: create and configure a Notion API token for page and database memory collection.
+- `linked_apps/github.md`: create and configure a GitHub personal access token for repository MemoryCollection.
+- `linked_apps/notion.md`: create and configure a Notion API token for page and database MemoryCollection.
 
 Reserved expansion points:
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from memorycollector.integrations.google_workspace import GmailGoogleWorkspaceConnector, GoogleCalendarWorkspaceConnector
+from memorycollection.integrations.google_workspace import GmailGoogleWorkspaceConnector, GoogleCalendarWorkspaceConnector
 
 
 class FakeGoogleApiClient:
@@ -76,7 +76,7 @@ def test_calendar_google_workspace_connector_collects_calendars_and_events():
                         "id": "event-1",
                         "htmlLink": "https://calendar.google.com/event?eid=event-1",
                         "summary": "Research sync",
-                        "description": "Discuss MemoryCollector integration work.",
+                        "description": "Discuss MemoryCollection integration work.",
                         "start": {"dateTime": "2026-05-26T10:00:00+09:00"},
                         "end": {"dateTime": "2026-05-26T10:30:00+09:00"},
                         "organizer": {"email": "ariel@example.com"},
@@ -103,7 +103,7 @@ def test_calendar_google_workspace_connector_collects_calendars_and_events():
 def test_google_workspace_connectors_return_setup_record_when_oauth_missing():
     class MissingClient:
         configured = False
-        setup_detail = "Set MEMORYCOLLECTOR_GOOGLE_CLIENT_ID, MEMORYCOLLECTOR_GOOGLE_CLIENT_SECRET, and MEMORYCOLLECTOR_GOOGLE_REFRESH_TOKEN."
+        setup_detail = "Set MEMORYCOLLECTION_GOOGLE_CLIENT_ID, MEMORYCOLLECTION_GOOGLE_CLIENT_SECRET, and MEMORYCOLLECTION_GOOGLE_REFRESH_TOKEN."
 
     records = GmailGoogleWorkspaceConnector(api_client=MissingClient()).collect(query="memory")
 

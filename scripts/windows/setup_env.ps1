@@ -27,7 +27,7 @@ if (-not (Test-Path $VenvPython)) {
     }
 }
 
-Write-Host "Installing MemoryCollector dependencies..."
+Write-Host "Installing MemoryCollection dependencies..."
 & $VenvPython -m pip install --upgrade pip | Out-Host
 & $VenvPython -m pip install -e ".[dev]" | Out-Host
 & $VenvPython -m playwright install chromium | Out-Host

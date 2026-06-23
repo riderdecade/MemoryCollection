@@ -8,7 +8,7 @@ The GitHub connector can collect:
 - authenticated account context
 - repository search results, README text, and recent commits for matching repositories
 
-Without a token, MemoryCollector can still read local git metadata in a repository. A token is recommended when you want authenticated account context or repository search that can include repositories you can access.
+Without a token, MemoryCollection can still read local git metadata in a repository. A token is recommended when you want authenticated account context or repository search that can include repositories you can access.
 
 ## Recommended credential
 
@@ -18,7 +18,7 @@ Use a GitHub personal access token and store it in:
 GITHUB_PERSONAL_ACCESS_TOKEN=<your-token>
 ```
 
-MemoryCollector currently looks for `GITHUB_PERSONAL_ACCESS_TOKEN` first and also accepts `GITHUB_TOKEN`.
+MemoryCollection currently looks for `GITHUB_PERSONAL_ACCESS_TOKEN` first and also accepts `GITHUB_TOKEN`.
 
 ## How to create it
 
@@ -41,7 +41,7 @@ Official docs:
 ## Minimum practical access
 
 - Public-repository-only collection can often work with no token.
-- For private repository memory, choose only the repositories you want MemoryCollector to read.
+- For private repository memory, choose only the repositories you want MemoryCollection to read.
 - Keep permissions read-only. If you are unsure, start with the minimum repository access needed for metadata and contents reads, then widen only if GitHub rejects a specific request.
 - If the resource owner is an organization, the token may require org approval before it can read anything beyond public resources.
 
@@ -57,12 +57,12 @@ API-assisted local write:
 
 - `PUT /api/integrations/github/link`
 
-## Verify with MemoryCollector
+## Verify with MemoryCollection
 
 ```powershell
-python -m memorycollector.cli probe-integration --connector github
-python -m memorycollector.cli collect-integration --connector github --query memory --save
-python -m memorycollector.cli collect-integration --connector github --query finchat --save
+python -m memorycollection.cli probe-integration --connector github
+python -m memorycollection.cli collect-integration --connector github --query memory --save
+python -m memorycollection.cli collect-integration --connector github --query finchat --save
 ```
 
 Expected behavior:
@@ -80,7 +80,7 @@ Expected behavior:
 ## Related files and commands
 
 - `local.env.example`
-- `src/memorycollector/integrations/github.py`
-- `python -m memorycollector.cli integrations`
-- `python -m memorycollector.cli probe-integration --connector github`
-- `python -m memorycollector.cli collect-integration --connector github --query memory --save`
+- `src/memorycollection/integrations/github.py`
+- `python -m memorycollection.cli integrations`
+- `python -m memorycollection.cli probe-integration --connector github`
+- `python -m memorycollection.cli collect-integration --connector github --query memory --save`

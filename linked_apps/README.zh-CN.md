@@ -1,6 +1,6 @@
 # Linked App 接入指南
 
-这个目录是 MemoryCollector 面向用户和挂载 agent 的公共接入说明入口，专门放 token 类和账号类 connector 的配置方法。
+这个目录是 MemoryCollection 面向用户和挂载 agent 的公共接入说明入口，专门放 token 类和账号类 connector 的配置方法。
 
 当前指南：
 

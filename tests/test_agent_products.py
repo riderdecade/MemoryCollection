@@ -1,5 +1,5 @@
-from memorycollector.agent_surface.capabilities import build_capability_payload, render_capabilities_text
-from memorycollector.agent_surface.products import list_agent_product_profiles
+from memorycollection.agent_surface.capabilities import build_capability_payload, render_capabilities_text
+from memorycollection.agent_surface.products import list_agent_product_profiles
 
 
 REQUIRED_PROFILE_FIELDS = {
@@ -25,7 +25,7 @@ def test_agent_product_profiles_expose_generic_mounting_contract():
     for product in products.values():
         assert REQUIRED_PROFILE_FIELDS.issubset(product)
         assert "capabilities" in product["supported_entrypoints"]
-        assert product["bootstrap_steps"][0].startswith("Run `python -m memorycollector.cli capabilities")
+        assert product["bootstrap_steps"][0].startswith("Run `python -m memorycollection.cli capabilities")
         assert any("onboarding" in step or "agent-task" in step for step in product["bootstrap_steps"])
         assert any("USER_ACTION_REQUIRED" in hint for hint in product["workflow_hints"])
         assert any("unused" in hint.lower() or "不需要" in hint for hint in product["workflow_hints"])
@@ -51,4 +51,4 @@ def test_capabilities_text_names_agent_bootstrap_contract():
     assert "workbuddy" in text
     assert "domestic_workspace_agent" in text
     assert "bootstrap" in text.lower()
-    assert "python -m memorycollector.cli capabilities --json" in text
+    assert "python -m memorycollection.cli capabilities --json" in text

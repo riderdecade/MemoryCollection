@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible MemoryCollector problem using redacted or synthetic data.
+description: Report a reproducible MemoryCollection problem using redacted or synthetic data.
 title: "Bug: "
 labels: [bug]
 body:
@@ -59,7 +59,7 @@ body:
     id: environment
     attributes:
       label: Environment
-      placeholder: Windows version, Python version, Chrome version, MemoryCollector command
+      placeholder: Windows version, Python version, Chrome version, MemoryCollection command
     validations:
       required: true
   - type: checkboxes

@@ -8,7 +8,7 @@ GitHub connector 可以收集：
 - 已认证账号上下文
 - 匹配仓库的搜索结果、README 文本和最近 commit
 
-没有 token 时，MemoryCollector 仍然可以在仓库目录里读取本地 git metadata。需要账号上下文或你可访问仓库的搜索结果时，建议配置 token。
+没有 token 时，MemoryCollection 仍然可以在仓库目录里读取本地 git metadata。需要账号上下文或你可访问仓库的搜索结果时，建议配置 token。
 
 ## 推荐凭证
 
@@ -18,7 +18,7 @@ GitHub connector 可以收集：
 GITHUB_PERSONAL_ACCESS_TOKEN=<your-token>
 ```
 
-MemoryCollector 当前优先读取 `GITHUB_PERSONAL_ACCESS_TOKEN`，也兼容 `GITHUB_TOKEN`。
+MemoryCollection 当前优先读取 `GITHUB_PERSONAL_ACCESS_TOKEN`，也兼容 `GITHUB_TOKEN`。
 
 ## 如何创建
 
@@ -41,7 +41,7 @@ classic token 仍然存在，但 GitHub 官方更推荐 fine-grained token。
 ## 最小可用权限建议
 
 - 只读 public repository 的场景通常可以不配 token。
-- 需要 private repository 记忆时，只勾选你希望 MemoryCollector 读取的仓库。
+- 需要 private repository 记忆时，只勾选你希望 MemoryCollection 读取的仓库。
 - 权限保持只读；如果不确定，先从 metadata 和 contents 所需的最小读取权限开始，不够再按 GitHub 的报错放宽。
 - 如果 resource owner 是组织，token 可能需要组织审批，审批前通常只能读取 public 资源。
 
@@ -57,12 +57,12 @@ classic token 仍然存在，但 GitHub 官方更推荐 fine-grained token。
 
 - `PUT /api/integrations/github/link`
 
-## 用 MemoryCollector 验证
+## 用 MemoryCollection 验证
 
 ```powershell
-python -m memorycollector.cli probe-integration --connector github
-python -m memorycollector.cli collect-integration --connector github --query memory --save
-python -m memorycollector.cli collect-integration --connector github --query finchat --save
+python -m memorycollection.cli probe-integration --connector github
+python -m memorycollection.cli collect-integration --connector github --query memory --save
+python -m memorycollection.cli collect-integration --connector github --query finchat --save
 ```
 
 预期行为：
@@ -80,7 +80,7 @@ python -m memorycollector.cli collect-integration --connector github --query fin
 ## 相关文件与命令
 
 - `local.env.example`
-- `src/memorycollector/integrations/github.py`
-- `python -m memorycollector.cli integrations`
-- `python -m memorycollector.cli probe-integration --connector github`
-- `python -m memorycollector.cli collect-integration --connector github --query memory --save`
+- `src/memorycollection/integrations/github.py`
+- `python -m memorycollection.cli integrations`
+- `python -m memorycollection.cli probe-integration --connector github`
+- `python -m memorycollection.cli collect-integration --connector github --query memory --save`

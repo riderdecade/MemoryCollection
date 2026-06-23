@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from memorycollector import browser_detect
+from memorycollection import browser_detect
 
 
 def _candidates(macos_path: str) -> list:

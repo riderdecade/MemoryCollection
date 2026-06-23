@@ -1,6 +1,6 @@
 # Security Policy
 
-MemoryCollector works by attaching to a user-controlled browser session and collecting local memory snapshots. Treat all generated artifacts as sensitive.
+MemoryCollection works by attaching to a user-controlled browser session and collecting local memory snapshots. Treat all generated artifacts as sensitive.
 
 ## Supported Versions
 
@@ -23,7 +23,7 @@ Do not include real memory contents, cookies, tokens, passwords, screenshots wit
 
 ## Security Expectations
 
-MemoryCollector should:
+MemoryCollection should:
 
 - never request provider passwords, tokens, CAPTCHA answers, or cookies
 - require the user to complete login, MFA, CAPTCHA, and provider trust checks manually

@@ -1,5 +1,5 @@
-from memorycollector.extraction import assess_answer_quality, collect_with_retries
-from memorycollector.question_packs import MemoryQuestion
+from memorycollection.extraction import assess_answer_quality, collect_with_retries
+from memorycollection.question_packs import MemoryQuestion
 
 
 def test_assess_answer_quality_marks_short_or_boilerplate_replies_retryable():
@@ -11,7 +11,7 @@ def test_assess_answer_quality_marks_short_or_boilerplate_replies_retryable():
     ui_noise = assess_answer_quality("List every user memory.\n正在思考\nThinking\nChatGPT 也可能会犯错。")
     empty_sentinel = assess_answer_quality("EMPTY")
     complete = assess_answer_quality(
-        "You are upgrading MemoryCollector and requiring UTC timestamps in saved extraction output while only injecting from the latest snapshot."
+        "You are upgrading MemoryCollection and requiring UTC timestamps in saved extraction output while only injecting from the latest snapshot."
     )
 
     assert empty.accepted is False

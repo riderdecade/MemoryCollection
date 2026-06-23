@@ -1,8 +1,7 @@
 from fastapi.testclient import TestClient
-import pytest
 
-from memorycollector.app import create_app
-from memorycollector.automation.jobs import AutomationResponse
+from memorycollection.app import create_app
+from memorycollection.automation.jobs import AutomationResponse
 
 
 class FakeAutomationConnector:
@@ -173,9 +172,59 @@ def test_memory_library_routes_are_registered_for_visual_editing(tmp_path):
     records = list_response.json()["records"]
     assert [record["memory_id"] for record in records] == [f"snapshot:{snapshot['id']}"]
     assert records[0]["summary"] == snapshot["summary"]
+    assert "metadata" not in records[0]
+    assert "text" not in records[0]
 
     assert update_response.status_code == 200
     assert update_response.json()["record"]["summary"] == "One-click web access is required."
+
+
+def test_memory_library_records_can_include_metadata_when_requested(tmp_path):
+    client = _client(tmp_path)
+
+    capture_response = client.post(
+        "/api/captures",
+        json={
+            "source_provider": "chatgpt",
+            "raw_text": "User wants metadata available for audit/debug export but not default UI loads.",
+            "tags": ["ui", "metadata"],
+        },
+    )
+    snapshot = capture_response.json()["snapshot"]
+
+    list_response = client.get("/api/memory-library/records?include_metadata=true")
+
+    assert list_response.status_code == 200
+    records = list_response.json()["records"]
+    assert [record["memory_id"] for record in records] == [f"snapshot:{snapshot['id']}"]
+    assert "metadata" in records[0]
+
+
+def test_memory_library_record_detail_returns_full_text_for_editor(tmp_path):
+    client = _client(tmp_path)
+    raw_text = "User wants lightweight list loads and full text only when a record is selected."
+
+    capture_response = client.post(
+        "/api/captures",
+        json={
+            "source_provider": "chatgpt",
+            "raw_text": raw_text,
+            "tags": ["ui", "detail"],
+        },
+    )
+    snapshot = capture_response.json()["snapshot"]
+
+    detail_response = client.get(f"/api/memory-library/records/snapshot:{snapshot['id']}")
+    list_response = client.get("/api/memory-library/records?include_text=true&include_metadata=true")
+
+    assert detail_response.status_code == 200
+    assert detail_response.json()["record"]["text"] == raw_text
+    assert "metadata" in detail_response.json()["record"]
+
+    assert list_response.status_code == 200
+    list_record = list_response.json()["records"][0]
+    assert list_record["text"] == raw_text
+    assert "metadata" in list_record
 
 
 def test_empty_capture_is_rejected(tmp_path):
@@ -223,7 +272,7 @@ def test_onboarding_endpoint_returns_prepare_verify_workflow(tmp_path):
     payload = response.json()
     assert payload["source_provider"] == "chatgpt"
     assert payload["target_providers"] == ["gemini", "deepseek"]
-    assert payload["migration_command"].startswith("python -m memorycollector.cli migrate-fresh")
+    assert payload["migration_command"].startswith("python -m memorycollection.cli migrate-fresh")
     step_ids = [step["id"] for step in payload["steps"]]
     assert "doctor" in step_ids
     assert "cdp_status" in step_ids
@@ -257,7 +306,7 @@ def test_integration_collect_endpoint_returns_records(tmp_path, monkeypatch):
 
     class FakeIntegrationConnector:
         def collect(self, *, query=None):
-            from memorycollector.integrations import IntegrationRecord
+            from memorycollection.integrations import IntegrationRecord
 
             return [
                 IntegrationRecord(
@@ -271,7 +320,7 @@ def test_integration_collect_endpoint_returns_records(tmp_path, monkeypatch):
                 )
             ]
 
-    monkeypatch.setattr("memorycollector.app.DEFAULT_INTEGRATION_REGISTRY.get", lambda connector_id: FakeIntegrationConnector())
+    monkeypatch.setattr("memorycollection.app.DEFAULT_INTEGRATION_REGISTRY.get", lambda connector_id: FakeIntegrationConnector())
 
     response = client.post("/api/integrations/github/collect", json={"query": "memory"})
 
@@ -286,8 +335,8 @@ def test_integration_collect_endpoint_returns_records(tmp_path, monkeypatch):
 def test_integration_link_endpoint_reports_masked_notion_token(tmp_path, monkeypatch):
     env_file = tmp_path / "local.env"
     env_file.write_text("NOTION_API_TOKEN=secret-notion-token\n", encoding="utf-8")
-    monkeypatch.setattr("memorycollector.environment.local_env.DEFAULT_LOCAL_ENV_PATH", env_file)
-    monkeypatch.setattr("memorycollector.local_env.DEFAULT_LOCAL_ENV_PATH", env_file)
+    monkeypatch.setattr("memorycollection.environment.local_env.DEFAULT_LOCAL_ENV_PATH", env_file)
+    monkeypatch.setattr("memorycollection.local_env.DEFAULT_LOCAL_ENV_PATH", env_file)
     client = _client(tmp_path, automation_connector=FakeAutomationConnector())
 
     response = client.get("/api/integrations/notion/link")
@@ -302,8 +351,8 @@ def test_integration_link_endpoint_reports_masked_notion_token(tmp_path, monkeyp
 
 def test_integration_link_update_persists_notion_token_to_local_env(tmp_path, monkeypatch):
     env_file = tmp_path / "local.env"
-    monkeypatch.setattr("memorycollector.environment.local_env.DEFAULT_LOCAL_ENV_PATH", env_file)
-    monkeypatch.setattr("memorycollector.local_env.DEFAULT_LOCAL_ENV_PATH", env_file)
+    monkeypatch.setattr("memorycollection.environment.local_env.DEFAULT_LOCAL_ENV_PATH", env_file)
+    monkeypatch.setattr("memorycollection.local_env.DEFAULT_LOCAL_ENV_PATH", env_file)
     client = _client(tmp_path, automation_connector=FakeAutomationConnector())
 
     response = client.put("/api/integrations/notion/link", json={"token": "secret-notion-token"})

@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from memorycollector.memory_backends import FullSnapshotMemoryBackend
-from memorycollector.models import MemorySnapshot
-from memorycollector.storage import JsonSnapshotStore
+from memorycollection.memory_backends import FullSnapshotMemoryBackend
+from memorycollection.models import MemorySnapshot
+from memorycollection.storage import JsonSnapshotStore
 
 
 def _snapshot(tmp_path: Path, snapshot_id: str, provider: str = "chatgpt", created_at: str = "2026-05-18T10:00:00+00:00") -> MemorySnapshot:

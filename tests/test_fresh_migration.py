@@ -4,11 +4,11 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memorycollector.freshness import validate_fresh_snapshot_for_run
-from memorycollector.question_packs import get_question_pack
-from memorycollector.models import MemorySnapshot
-from memorycollector.storage import JsonSnapshotStore
-from memorycollector.transports import (
+from memorycollection.freshness import validate_fresh_snapshot_for_run
+from memorycollection.question_packs import get_question_pack
+from memorycollection.models import MemorySnapshot
+from memorycollection.storage import JsonSnapshotStore
+from memorycollection.transports import (
     OpenCliTransport,
     TransportAttempt,
     _extract_chatgpt_latest_assistant_answer_from_html,
@@ -115,7 +115,12 @@ def test_opencli_transport_replaces_invalid_output_bytes():
             },
         )()
 
-    transport = OpenCliTransport(binary_finder=lambda _: "opencli", command_runner=fake_runner)
+    transport = OpenCliTransport(
+        binary_finder=lambda _: "opencli",
+        command_runner=fake_runner,
+        browser_textbox_wait_seconds=0.01,
+        browser_textbox_poll_seconds=0.001,
+    )
 
     transport.probe()
     transport._run_ask("deepseek", "hello", new_chat=True)
@@ -147,6 +152,8 @@ def test_opencli_transport_collects_questions_with_new_chat_first():
     transport = OpenCliTransport(
         binary_finder=lambda _: "opencli",
         command_runner=fake_runner,
+        browser_answer_poll_seconds=0.0,
+        browser_answer_min_settle_seconds=0.0,
     )
 
     responses = transport.collect_question_pack("deepseek", pack.questions[:2])
@@ -202,6 +209,8 @@ def test_opencli_transport_collects_chatgpt_questions_via_browser_sequentially()
     transport = OpenCliTransport(
         binary_finder=lambda _: "opencli",
         command_runner=fake_runner,
+        browser_answer_poll_seconds=0.0,
+        browser_answer_min_settle_seconds=0.0,
     )
 
     responses = transport.collect_question_pack("chatgpt", pack.questions[:2])
@@ -259,7 +268,12 @@ def test_opencli_transport_extracts_chatgpt_saved_memories_from_settings():
             )()
         raise AssertionError(command)
 
-    transport = OpenCliTransport(binary_finder=lambda _: "opencli", command_runner=fake_runner)
+    transport = OpenCliTransport(
+        binary_finder=lambda _: "opencli",
+        command_runner=fake_runner,
+        browser_textbox_wait_seconds=0.01,
+        browser_textbox_poll_seconds=0.001,
+    )
 
     result = transport.extract_saved_memories_from_settings("chatgpt", session_name="mc-chatgpt-settings")
 
@@ -316,7 +330,12 @@ def test_opencli_transport_extracts_chatgpt_saved_memories_from_localized_manage
             return type("Result", (), {"returncode": 0, "stdout": '{"value":"Communication/work preferences: precise, rigorous."}', "stderr": ""})()
         raise AssertionError(command)
 
-    transport = OpenCliTransport(binary_finder=lambda _: "opencli", command_runner=fake_runner)
+    transport = OpenCliTransport(
+        binary_finder=lambda _: "opencli",
+        command_runner=fake_runner,
+        browser_textbox_wait_seconds=0.01,
+        browser_textbox_poll_seconds=0.001,
+    )
 
     result = transport.extract_saved_memories_from_settings("chatgpt", session_name="mc-chatgpt-settings")
 
@@ -342,7 +361,12 @@ def test_opencli_transport_returns_user_action_for_gemini_settings_import_when_c
             },
         )()
 
-    transport = OpenCliTransport(binary_finder=lambda _: "opencli", command_runner=fake_runner)
+    transport = OpenCliTransport(
+        binary_finder=lambda _: "opencli",
+        command_runner=fake_runner,
+        browser_textbox_wait_seconds=0.01,
+        browser_textbox_poll_seconds=0.001,
+    )
 
     result = transport.inject_saved_memories_via_settings(
         "gemini",
@@ -519,7 +543,7 @@ def test_opencli_transport_waits_for_gemini_import_textbox_to_appear(monkeypatch
             return type("Result", (), {"returncode": 0, "stdout": '{"value":"' + typed_value["text"] + '"}', "stderr": ""})()
         raise AssertionError(command)
 
-    monkeypatch.setattr("memorycollector.transports.time.sleep", lambda seconds: sleep_calls.append(seconds))
+    monkeypatch.setattr("memorycollection.transports.time.sleep", lambda seconds: sleep_calls.append(seconds))
     transport = OpenCliTransport(binary_finder=lambda _: "opencli", command_runner=fake_runner)
 
     result = transport.inject_saved_memories_via_settings(
@@ -668,6 +692,8 @@ def test_opencli_transport_collects_gemini_questions_via_browser_and_tolerates_v
     transport = OpenCliTransport(
         binary_finder=lambda _: "opencli",
         command_runner=fake_runner,
+        browser_answer_poll_seconds=0.0,
+        browser_answer_min_settle_seconds=0.0,
     )
 
     responses = transport.collect_question_pack("gemini", pack.questions[:2])
@@ -743,7 +769,12 @@ def test_opencli_transport_injects_deepseek_prompt_via_browser_in_chunks():
             return type("Result", (), {"returncode": 0, "stdout": html, "stderr": ""})()
         raise AssertionError(command)
 
-    transport = OpenCliTransport(binary_finder=lambda _: "opencli", command_runner=fake_runner)
+    transport = OpenCliTransport(
+        binary_finder=lambda _: "opencli",
+        command_runner=fake_runner,
+        browser_answer_poll_seconds=0.0,
+        browser_injection_min_settle_seconds=0.0,
+    )
 
     result = transport.inject_prompt("deepseek", "x" * 5000)
 
@@ -793,7 +824,12 @@ def test_opencli_transport_injects_gemini_prompt_via_browser_in_chunks():
             return type("Result", (), {"returncode": 0, "stdout": html, "stderr": ""})()
         raise AssertionError(command)
 
-    transport = OpenCliTransport(binary_finder=lambda _: "opencli", command_runner=fake_runner)
+    transport = OpenCliTransport(
+        binary_finder=lambda _: "opencli",
+        command_runner=fake_runner,
+        browser_answer_poll_seconds=0.0,
+        browser_injection_min_settle_seconds=0.0,
+    )
     prompt = "A" * 9000
 
     result = transport.inject_prompt("gemini", prompt)
@@ -901,8 +937,8 @@ def test_opencli_transport_injection_reports_failure_when_no_submit_effect(monke
             return type("Result", (), {"returncode": 0, "stdout": unchanged_html, "stderr": ""})()
         raise AssertionError(command)
 
-    monkeypatch.setattr("memorycollector.transports.time.monotonic", lambda: now["value"])
-    monkeypatch.setattr("memorycollector.transports.time.sleep", lambda seconds: now.__setitem__("value", now["value"] + seconds))
+    monkeypatch.setattr("memorycollection.transports.time.monotonic", lambda: now["value"])
+    monkeypatch.setattr("memorycollection.transports.time.sleep", lambda seconds: now.__setitem__("value", now["value"] + seconds))
     transport = OpenCliTransport(binary_finder=lambda _: "opencli", command_runner=fake_runner)
 
     result = transport.inject_prompt("gemini", "durable memory payload")
@@ -1050,7 +1086,7 @@ def test_validate_latest_snapshot_rejects_stale_snapshot_for_same_source_provide
     store.save(older)
     store.save(newer)
 
-    from memorycollector.freshness import validate_snapshots_are_latest_in_store
+    from memorycollection.freshness import validate_snapshots_are_latest_in_store
 
     with pytest.raises(ValueError, match="Newer snapshot exists for source provider gemini"):
         validate_snapshots_are_latest_in_store([older], store)

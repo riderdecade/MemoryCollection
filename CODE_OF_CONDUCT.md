@@ -1,6 +1,6 @@
 # Code of Conduct
 
-MemoryCollector is a project for careful, privacy-conscious tooling around personal AI memory. Contributors are expected to keep collaboration respectful, practical, and safe for people working with sensitive data.
+MemoryCollection is a project for careful, privacy-conscious tooling around personal AI memory. Contributors are expected to keep collaboration respectful, practical, and safe for people working with sensitive data.
 
 ## Expected Behavior
 

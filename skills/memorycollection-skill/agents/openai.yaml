@@ -1,0 +1,7 @@
+interface:
+  display_name: "MemoryCollectionSkill"
+  short_description: "Migrate LLM memory with trusted debug Chrome"
+  default_prompt: "Use $memorycollection-skill to migrate my memory between web LLM providers through MemoryCollection."
+
+policy:
+  allow_implicit_invocation: true

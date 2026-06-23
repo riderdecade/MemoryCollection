@@ -1,8 +1,8 @@
 from pathlib import Path
 
-from memorycollector.memory_management import SnapshotMemoryManager
-from memorycollector.models import MemorySnapshot
-from memorycollector.storage import JsonSnapshotStore
+from memorycollection.memory_management import SnapshotMemoryManager
+from memorycollection.models import MemorySnapshot
+from memorycollection.storage import JsonSnapshotStore
 
 
 def _snapshot(tmp_path: Path, snapshot_id: str = "snap-1") -> MemorySnapshot:

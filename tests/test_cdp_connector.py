@@ -1,8 +1,10 @@
+import inspect
+
 import pytest
 from types import SimpleNamespace
 
-from memorycollector.connectors import cdp
-from memorycollector.connectors.cdp import CdpAutomationConnector, _ensure_new_chat, _fill_and_submit, _wait_for_latest_answer
+from memorycollection.connectors import cdp
+from memorycollection.connectors.cdp import CdpAutomationConnector, _ensure_new_chat, _fill_and_submit, _wait_for_latest_answer
 
 
 class FakeElementLocator:
@@ -25,9 +27,13 @@ class FakeElementLocator:
     def wait_for(self, state: str = "visible", timeout: int = 0):
         if self.page.fail_all_waits:
             raise RuntimeError("not found")
+        if self._is_generation_control() and not self.page.is_generating:
+            raise RuntimeError("not generating")
 
     def bounding_box(self):
         if self.page.fail_all_waits:
+            return None
+        if self._is_generation_control() and not self.page.is_generating:
             return None
         return {"width": 100, "height": 30}
 
@@ -52,6 +58,8 @@ class FakeElementLocator:
     def count(self) -> int:
         if self.selector in {"[data-message-author-role='assistant']", "article"}:
             return 1 if self.page.ticks < 5 else 2
+        if self._is_generation_control():
+            return 1 if self.page.is_generating else 0
         return 0
 
     def inner_text(self, timeout: int = 0) -> str:
@@ -71,6 +79,14 @@ class FakeElementLocator:
             return self.page.old_answer
         return ""
 
+    def is_enabled(self, timeout: int = 0) -> bool:
+        if self._is_generation_control():
+            return self.page.is_generating
+        return not self.page.is_generating
+
+    def _is_generation_control(self) -> bool:
+        return "Stop" in self.selector or "stop" in self.selector.lower() or "停止" in self.selector
+
 
 class FakeCdpPage:
     def __init__(self):
@@ -88,6 +104,11 @@ class FakeCdpPage:
         self.clicked_selectors: list[str] = []
         self.button_click_does_not_submit = False
         self.conversation_includes_draft = False
+        self.generating_until_tick = 0
+
+    @property
+    def is_generating(self) -> bool:
+        return self.ticks < self.generating_until_tick
 
     def locator(self, selector: str):
         return FakeElementLocator(self, selector)
@@ -198,6 +219,137 @@ class FakeGeminiImportContext:
         return self.page
 
 
+class FakeChatGptSettingsLocator:
+    def __init__(self, page, selector: str, index: int | None = None):
+        self.page = page
+        self.selector = selector
+        self.index = index
+
+    @property
+    def first(self):
+        return self
+
+    @property
+    def last(self):
+        return self
+
+    def nth(self, index: int):
+        return FakeChatGptSettingsLocator(self.page, self.selector, index)
+
+    def count(self) -> int:
+        if "textarea" in self.selector:
+            return 1
+        if "button" in self.selector or "Manage memories" in self.selector:
+            return 1
+        if "#modal-golden-hour-memories" in self.selector or "whitespace-pre-wrap" in self.selector:
+            return 1
+        return 0
+
+    def wait_for(self, state: str = "visible", timeout: int = 0):
+        if self.page.fail_manage_memory and ("button" in self.selector or "Manage memories" in self.selector):
+            raise RuntimeError("manage memories not visible")
+
+    def bounding_box(self):
+        return {"width": 220, "height": 36}
+
+    def click(self):
+        if self.page.fail_manage_memory:
+            raise RuntimeError("manage memories not visible")
+        self.page.clicked_selectors.append(self.selector)
+        if "textarea" not in self.selector:
+            self.page.memory_dialog_open = True
+
+    def fill(self, text: str):
+        self.page.memory_update_text = text
+
+    def input_value(self, timeout: int = 0) -> str:
+        if "textarea" in self.selector:
+            return self.page.memory_update_text
+        return ""
+
+    def inner_text(self, timeout: int = 0) -> str:
+        if "#modal-golden-hour-memories" in self.selector:
+            return "\n".join(self.page.memory_entries)
+        if "button" in self.selector:
+            return "Manage memories"
+        return ""
+
+
+class FakeChatGptSettingsPage:
+    def __init__(self):
+        self.url = "https://chatgpt.com/"
+        self.clicked_selectors: list[str] = []
+        self.evaluated_scripts: list[str] = []
+        self.memory_dialog_open = False
+        self.fail_manage_memory = False
+        self.memory_update_text = ""
+        self.memory_update_submitted = False
+        self.generic_settings_content = ""
+        self.memory_entries = [
+            "Communication/work preferences: prefers high-information-density, precise answers.",
+            "Technical stack and tools: Python, PyTorch, Windows-first workflow.",
+        ]
+        self.memory_summary_text = "\n".join(
+            [
+                "Memory summary",
+                "Updated 9 minutes ago",
+                "Overview",
+                "The user prefers high-information-density, precise answers for engineering work.",
+                "Technical stack and tools",
+                "The user works in Python, PyTorch, and a Windows-first workflow.",
+                "Add or update",
+            ]
+        )
+
+    def locator(self, selector: str):
+        return FakeChatGptSettingsLocator(self, selector)
+
+    def goto(self, url: str, wait_until: str = "", timeout: int = 0):
+        self.url = url
+
+    def wait_for_timeout(self, milliseconds: int):
+        pass
+
+    def wait_for_load_state(self, state: str = "domcontentloaded", timeout: int = 0):
+        pass
+
+    def bring_to_front(self):
+        pass
+
+    def evaluate(self, script: str, arg=None):
+        self.evaluated_scripts.append(script)
+        if "memorycollection-open-chatgpt-memory-management" in script:
+            if self.fail_manage_memory:
+                return {"ok": False, "state": "manage_not_found"}
+            self.memory_dialog_open = True
+            return {"ok": True, "state": "memory_summary_open"}
+        if "memorycollection-extract-chatgpt-memory-dialog" in script:
+            return self.memory_summary_text if self.memory_dialog_open else ""
+        if "memorycollection-submit-chatgpt-memory-update" in script:
+            if not self.memory_dialog_open:
+                return {"ok": False, "reason": "memory dialog missing"}
+            self.memory_update_submitted = True
+            return {"ok": True, "submitted": True, "submitted_verified": True, "valueLength": 0}
+        return None
+
+    def content(self) -> str:
+        if not self.memory_dialog_open:
+            return self.generic_settings_content
+        return "".join(
+            f'<div class="min-w-0 flex-initial py-2 text-sm leading-[18px] [overflow-wrap:anywhere] whitespace-pre-wrap">{entry}</div>'
+            for entry in self.memory_entries
+        )
+
+
+class FakeChatGptSettingsContext:
+    def __init__(self, page: FakeChatGptSettingsPage):
+        self.page = page
+        self.pages = [page]
+
+    def new_page(self):
+        return self.page
+
+
 class FakeInputBox:
     def __init__(self):
         self.text = ""
@@ -258,6 +410,26 @@ def test_cdp_wait_for_latest_answer_emits_waiting_heartbeats(monkeypatch):
     assert "response_seen" in statuses
     assert "response_stable" in statuses
     assert all("answer" not in event for event in events)
+
+
+def test_cdp_wait_for_latest_answer_waits_until_generation_finishes(monkeypatch):
+    page = FakeCdpPage()
+    page.generating_until_tick = 10
+    events: list[dict[str, object]] = []
+    monkeypatch.setattr(cdp.time, "monotonic", lambda: page.now)
+
+    answer = _wait_for_latest_answer(
+        page,
+        "chatgpt",
+        page.before_text,
+        timeout_seconds=30.0,
+        progress_callback=events.append,
+        heartbeat_seconds=3.0,
+    )
+
+    assert answer == page.new_answer
+    assert page.ticks >= 10
+    assert "response_still_generating" in [str(event["status"]) for event in events]
 
 
 def test_cdp_wait_for_latest_answer_does_not_toggle_between_short_and_long_candidates(monkeypatch):
@@ -362,13 +534,13 @@ def test_cdp_collect_question_pack_reports_submit_wait_and_completion(monkeypatc
 def test_cdp_collect_question_pack_uses_doubao_conversation_diff_fallback(monkeypatch):
     page = FakeCdpPage()
     page.emit_new_answer = False
-    expected_answer = "A durable preference is that MemoryCollector migrations must preserve structured continuity."
+    expected_answer = "A durable preference is that MemoryCollection migrations must preserve structured continuity."
     page.conversation_delta = """
 回复结构化连续性偏好
 内容由豆包 AI 生成，请仔细甄别
 下载电脑版
 Summarize one durable preference in a full sentence.
-A durable preference is that MemoryCollector migrations must preserve structured continuity.
+A durable preference is that MemoryCollection migrations must preserve structured continuity.
 快速
 超能模式
 Beta
@@ -440,7 +612,7 @@ def test_cdp_fill_and_submit_raises_when_prompt_is_not_submitted():
     input_box = FakeInputBox()
 
     with pytest.raises(RuntimeError, match="submit"):
-        _fill_and_submit(page, input_box, "memory transfer prompt")
+        _fill_and_submit(page, input_box, "memory transfer prompt", submission_timeout_seconds=0.01)
 
     assert input_box.pressed_keys == ["Enter"]
 
@@ -513,4 +685,60 @@ def test_cdp_import_settings_memory_requires_visible_import_textarea():
             FakeGeminiImportContext(page),
             "gemini",
             "stable durable memory item",
+            import_textbox_timeout_seconds=0.01,
         )
+
+
+def test_cdp_extracts_chatgpt_settings_memory_from_manage_memories_dialog():
+    page = FakeChatGptSettingsPage()
+    connector = CdpAutomationConnector()
+
+    result = connector._extract_source_settings_memory_in_context(FakeChatGptSettingsContext(page), "chatgpt")
+
+    assert result["ok"] is True
+    assert result["provider_id"] == "chatgpt"
+    assert result["source"] == "chatgpt_personalization_manage_memory"
+    assert result["url"] == "https://chatgpt.com/"
+    assert result["entries"] == [
+        "The user prefers high-information-density, precise answers for engineering work.",
+        "The user works in Python, PyTorch, and a Windows-first workflow.",
+    ]
+    assert "Manage memories" in result["checked_entries"]
+    assert any("memorycollection-open-chatgpt-memory-management" in script for script in page.evaluated_scripts)
+
+
+def test_chatgpt_memory_management_consumes_open_profile_menu_before_reclicking_avatar():
+    source = inspect.getsource(cdp._open_chatgpt_memory_management_dialog)
+
+    assert source.index("const menuItems") < source.index("const profileButton")
+
+
+def test_chatgpt_settings_extraction_does_not_accept_generic_personalization_text():
+    page = FakeChatGptSettingsPage()
+    page.generic_settings_content = (
+        "<main><p>ChatGPT can remember important information and keep it updated.</p>"
+        "<p>You can view and manage your saved memories.</p></main>"
+    )
+
+    entries = cdp._wait_for_source_settings_entries(page, "chatgpt", timeout_seconds=0.01)
+
+    assert entries == []
+
+
+def test_cdp_import_settings_memory_updates_chatgpt_memory_summary_dialog():
+    page = FakeChatGptSettingsPage()
+    connector = CdpAutomationConnector()
+
+    result = connector._import_settings_memory_in_context(
+        FakeChatGptSettingsContext(page),
+        "chatgpt",
+        "MemoryCollection temporary verification update.",
+    )
+
+    assert result["ok"] is True
+    assert result["provider_id"] == "chatgpt"
+    assert result["import_chars"] == len("MemoryCollection temporary verification update.")
+    assert result["submitted_verified"] is True
+    assert page.memory_update_text == "MemoryCollection temporary verification update."
+    assert page.memory_update_submitted is True
+    assert any("memorycollection-submit-chatgpt-memory-update" in script for script in page.evaluated_scripts)

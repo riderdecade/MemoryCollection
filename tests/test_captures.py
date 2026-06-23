@@ -1,6 +1,6 @@
-from memorycollector.automation.jobs import AutomationResponse
-from memorycollector.captures import render_capture_markdown
-from memorycollector.question_packs import get_question_pack
+from memorycollection.automation.jobs import AutomationResponse
+from memorycollection.captures import render_capture_markdown
+from memorycollection.question_packs import get_question_pack
 
 
 def test_render_capture_markdown_is_readable_timestamped_utf8():
@@ -9,7 +9,7 @@ def test_render_capture_markdown_is_readable_timestamped_utf8():
         AutomationResponse(
             question_id=pack.questions[0].id,
             question_text=pack.questions[0].text,
-            answer_text="用户正在升级 MemoryCollector，需要 OpenCLI 优先和 CDP 兜底。",
+            answer_text="用户正在升级 MemoryCollection，需要 OpenCLI 优先和 CDP 兜底。",
             status="completed",
         )
     ]
@@ -37,7 +37,7 @@ def test_render_capture_markdown_is_readable_timestamped_utf8():
     assert f"Question id: {pack.questions[0].id}" in markdown
     assert f"Category: {pack.questions[0].category}" in markdown
     assert pack.questions[0].text in markdown
-    assert "用户正在升级 MemoryCollector" in markdown
+    assert "用户正在升级 MemoryCollection" in markdown
     assert "鐠" not in markdown
     assert "閳" not in markdown
 

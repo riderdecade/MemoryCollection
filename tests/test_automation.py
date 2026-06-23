@@ -1,6 +1,6 @@
-from memorycollector.automation.collector import build_snapshot_from_automation
-from memorycollector.automation.jobs import AutomationJobStore, AutomationResponse
-from memorycollector.question_packs import get_question_pack
+from memorycollection.automation.collector import build_snapshot_from_automation
+from memorycollection.automation.jobs import AutomationJobStore, AutomationResponse
+from memorycollection.question_packs import get_question_pack
 
 
 def test_automation_job_store_tracks_progress_and_completion():
@@ -50,7 +50,7 @@ def test_build_snapshot_from_automation_combines_multi_turn_responses():
         AutomationResponse(
             question_id=pack.questions[0].id,
             question_text=pack.questions[0].text,
-            answer_text="The user is building MemoryCollector.",
+            answer_text="The user is building MemoryCollection.",
             status="completed",
         ),
         AutomationResponse(
@@ -73,7 +73,7 @@ def test_build_snapshot_from_automation_combines_multi_turn_responses():
     assert "Collected at:" in snapshot.raw_text
     assert "## Question 1: memory_index" in snapshot.raw_text
     assert "### Exact Model Answer" in snapshot.raw_text
-    assert "The user is building MemoryCollector" in snapshot.raw_text
+    assert "The user is building MemoryCollection" in snapshot.raw_text
     assert "The user prefers Windows-first" in snapshot.raw_text
     assert snapshot.metadata["question_pack_id"] == "full_memory"
     assert snapshot.metadata["turn_count"] == 2

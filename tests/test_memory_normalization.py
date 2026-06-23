@@ -1,5 +1,5 @@
-from memorycollector.automation.jobs import AutomationResponse
-from memorycollector.memory_normalization import build_pure_memory_bundle, render_pure_memory_package
+from memorycollection.automation.jobs import AutomationResponse
+from memorycollection.memory_normalization import build_pure_memory_bundle, render_pure_memory_package
 
 
 def test_build_pure_memory_bundle_filters_ui_and_meta_noise():
@@ -39,7 +39,7 @@ def test_render_pure_memory_package_is_structured_and_content_only():
             AutomationResponse(
                 question_id="active_projects",
                 question_text="projects",
-                answer_text="- Building MemoryCollector provider-profile architecture.",
+                answer_text="- Building MemoryCollection provider-profile architecture.",
                 status="completed",
             )
         ]
@@ -54,6 +54,6 @@ def test_render_pure_memory_package_is_structured_and_content_only():
 
     assert package.startswith("# Pure Memory Package")
     assert "## Working Context" in package
-    assert "Building MemoryCollector provider-profile architecture." in package
+    assert "Building MemoryCollection provider-profile architecture." in package
     assert "Exact Question" not in package
     assert "Thinking" not in package

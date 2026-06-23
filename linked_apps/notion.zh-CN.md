@@ -18,7 +18,7 @@ Notion connector 可以收集：
 NOTION_API_TOKEN=<your-token>
 ```
 
-MemoryCollector 接受两类 Notion token：
+MemoryCollection 接受两类 Notion token：
 
 - Notion personal access token（用户身份）
 - internal connection installation token（workspace 机器人身份）
@@ -28,9 +28,9 @@ MemoryCollector 接受两类 Notion token：
 两种都能用，按场景选：
 
 1. personal access token：最适合个人脚本、CLI workflow 或可信本地工具，token 直接使用你自己的 Notion 权限。
-2. internal connection token：更适合把 MemoryCollector 当成 workspace 内的独立 bot，用显式共享的页面和数据库来控制范围。
+2. internal connection token：更适合把 MemoryCollection 当成 workspace 内的独立 bot，用显式共享的页面和数据库来控制范围。
 
-只要 token 对目标内容有读取权限，MemoryCollector 就能使用。
+只要 token 对目标内容有读取权限，MemoryCollection 就能使用。
 
 ## 如何创建
 
@@ -79,12 +79,12 @@ MemoryCollector 接受两类 Notion token：
 
 - `PUT /api/integrations/notion/link`
 
-## 用 MemoryCollector 验证
+## 用 MemoryCollection 验证
 
 ```powershell
-python -m memorycollector.cli probe-integration --connector notion
-python -m memorycollector.cli collect-integration --connector notion --query memory --save
-python -m memorycollector.cli collect-integration --connector notion --query 申请季 --save
+python -m memorycollection.cli probe-integration --connector notion
+python -m memorycollection.cli collect-integration --connector notion --query memory --save
+python -m memorycollection.cli collect-integration --connector notion --query 申请季 --save
 ```
 
 建议先用项目名、workspace 名或主题关键词做定向 query。无 query 的宽泛抓取可能明显更慢，因为 connector 会读取多个最近页面和数据库的 block 内容。
@@ -105,7 +105,7 @@ python -m memorycollector.cli collect-integration --connector notion --query 申
 ## 相关文件与命令
 
 - `local.env.example`
-- `src/memorycollector/integrations/notion.py`
-- `python -m memorycollector.cli integrations`
-- `python -m memorycollector.cli probe-integration --connector notion`
-- `python -m memorycollector.cli collect-integration --connector notion --query memory --save`
+- `src/memorycollection/integrations/notion.py`
+- `python -m memorycollection.cli integrations`
+- `python -m memorycollection.cli probe-integration --connector notion`
+- `python -m memorycollection.cli collect-integration --connector notion --query memory --save`

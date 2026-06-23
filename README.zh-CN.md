@@ -1,12 +1,12 @@
-# MemoryCollector 中文说明
+# MemoryCollection 中文说明
 
-MemoryCollector 是一个本地优先、agent 辅助的 AI 记忆迁移与记忆库管理工具。它帮助用户把长期偏好、项目上下文、工作方式和可复用自我知识，在 Web LLM 产品和本地个人上下文来源之间迁移，同时不把浏览器会话、token、cookie 或私密记忆交给托管服务。
+MemoryCollection 是一个本地优先、agent 辅助的 AI 记忆迁移与记忆库管理工具。它帮助用户把长期偏好、项目上下文、工作方式和可复用自我知识，在 Web LLM 产品和本地个人上下文来源之间迁移，同时不把浏览器会话、token、cookie 或私密记忆交给托管服务。
 
-它不是聊天记录导出器。MemoryCollector 关注的是连续性迁移：收集像记忆一样长期有用的事实，保留本地审计证据，生成 Pure Memory Package，并为 agent 提供稳定的 CLI/API 表面来执行迁移、验证和外部 app 记忆抓取。
+它不是聊天记录导出器。MemoryCollection 关注的是连续性迁移：收集像记忆一样长期有用的事实，保留本地审计证据，生成 Pure Memory Package，并为 agent 提供稳定的 CLI/API 表面来执行迁移、验证和外部 app 记忆抓取。
 
 英文文档：[README.md](README.md)
 
-MemoryCollector 面向两类读者：
+MemoryCollection 面向两类读者：
 
 - 普通用户通过本地 Memory Library UI 查看、编辑和删除本机记忆记录。
 - Agent 通过 CLI/API 执行浏览器准备、provider onboarding、记忆提取、注入、验证和外部 app 记忆抓取。
@@ -25,7 +25,7 @@ MemoryCollector 面向两类读者：
 
 ## 支持状态
 
-MemoryCollector 可以扩展到更多 Web LLM，但支持等级必须诚实。只有在已登录、用户可控的 Chrome 会话中真实跑通过 source extraction 和 target injection 后，provider 才应该标记为 verified。
+MemoryCollection 可以扩展到更多 Web LLM，但支持等级必须诚实。只有在已登录、用户可控的 Chrome 会话中真实跑通过 source extraction 和 target injection 后，provider 才应该标记为 verified。
 
 | Provider | 状态 | 说明 |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ MemoryCollector 可以扩展到更多 Web LLM，但支持等级必须诚实。�
 | Grok、Mistral、Copilot、Perplexity、Poe | Scaffold | 扩展点可见，但 selector 需要实测。 |
 | Other Web LLM | Manual | 手动 capture 和 prompt transfer 兜底。 |
 
-Provider 定义集中在 `src/memorycollector/provider_profiles.py`。新增 provider 应先标记为 `scaffold`，补 focused tests，再通过可复现端到端检查后提升为 `verified`。
+Provider 定义集中在 `src/memorycollection/provider_profiles.py`。新增 provider 应先标记为 `scaffold`，补 focused tests，再通过可复现端到端检查后提升为 `verified`。
 
 国内 provider 的验收示例包括 Kimi 到 ChatGPT、Gemini、DeepSeek 和 Doubao，以及 ChatGPT 到 Gemini 和 DeepSeek。这些矩阵是复现样例，不是信任锚点；开源用户应在自己的登录浏览器中重跑命令，并以本机 `verify-pipeline` 结果为准。
 
@@ -57,16 +57,16 @@ Provider 定义集中在 `src/memorycollector/provider_profiles.py`。新增 pro
 Windows：
 
 ```powershell
-git clone <repo-url> MemoryCollector
-cd MemoryCollector
+git clone <repo-url> MemoryCollection
+cd MemoryCollection
 .\scripts\windows\setup_env.ps1
 ```
 
 macOS/Linux：
 
 ```bash
-git clone <repo-url> MemoryCollector
-cd MemoryCollector
+git clone <repo-url> MemoryCollection
+cd MemoryCollection
 ./scripts/unix/setup_env.sh
 ```
 
@@ -83,26 +83,26 @@ python -m venv .venv
 Windows：
 
 ```powershell
-.\skills\memorycollector-skill\scripts\start_debug_chrome.ps1
+.\skills\memorycollection-skill\scripts\start_debug_chrome.ps1
 ```
 
 macOS/Linux：
 
 ```bash
-./skills/memorycollector-skill/scripts/start_debug_chrome.sh
+./skills/memorycollection-skill/scripts/start_debug_chrome.sh
 ```
 
 如果 Chrome 不在默认路径：
 
 ```powershell
-.\skills\memorycollector-skill\scripts\start_debug_chrome.ps1 -ChromePath "D:\Path\To\chrome.exe"
+.\skills\memorycollection-skill\scripts\start_debug_chrome.ps1 -ChromePath "D:\Path\To\chrome.exe"
 ```
 
 如果 `9222` 端口被占用：
 
 ```powershell
-.\skills\memorycollector-skill\scripts\start_debug_chrome.ps1 -Port 9333
-python -m memorycollector.cli cdp-status --endpoint http://127.0.0.1:9333
+.\skills\memorycollection-skill\scripts\start_debug_chrome.ps1 -Port 9333
+python -m memorycollection.cli cdp-status --endpoint http://127.0.0.1:9333
 ```
 
 在这个可见 Chrome 中打开 source provider 和 target provider。登录、MFA、CAPTCHA、账号选择和可疑登录确认都由用户手动完成。CLI 输出 `USER_ACTION_REQUIRED` 时，请在浏览器里完成它说明的动作，然后重跑或继续命令；agent 的提示应包含 what the user must do 和 how to continue。
@@ -110,19 +110,19 @@ python -m memorycollector.cli cdp-status --endpoint http://127.0.0.1:9333
 ### 3. 运行检查
 
 ```powershell
-python -m memorycollector.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs
-python -m memorycollector.cli find-browser
-python -m memorycollector.cli cdp-status
-python -m memorycollector.cli onboarding --source-provider chatgpt --target-provider gemini --target-provider deepseek
-python -m memorycollector.cli check-logins --provider chatgpt --provider gemini --provider deepseek
-python -m memorycollector.cli integrations
-python -m memorycollector.cli collect-integration --connector github --query memory
+python -m memorycollection.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs
+python -m memorycollection.cli find-browser
+python -m memorycollection.cli cdp-status
+python -m memorycollection.cli onboarding --source-provider chatgpt --target-provider gemini --target-provider deepseek
+python -m memorycollection.cli check-logins --provider chatgpt --provider gemini --provider deepseek
+python -m memorycollection.cli integrations
+python -m memorycollection.cli collect-integration --connector github --query memory
 ```
 
 国内 provider 准备检查示例：
 
 ```powershell
-python -m memorycollector.cli onboarding --source-provider kimi --target-provider deepseek --target-provider doubao --target-provider qwen --target-provider yuanbao
+python -m memorycollection.cli onboarding --source-provider kimi --target-provider deepseek --target-provider doubao --target-provider qwen --target-provider yuanbao
 ```
 
 ### 4. 运行迁移
@@ -130,20 +130,20 @@ python -m memorycollector.cli onboarding --source-provider kimi --target-provide
 ChatGPT 到 Gemini 和 DeepSeek：
 
 ```powershell
-python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider chatgpt --target-provider gemini --target-provider deepseek --raw-dir runtime/agent_runs --transport cdp
+python -m memorycollection.cli migrate-fresh --store data/memory_store.json --source-provider chatgpt --target-provider gemini --target-provider deepseek --raw-dir runtime/agent_runs --transport cdp
 ```
 
 Gemini 到 ChatGPT 和 DeepSeek：
 
 ```powershell
-python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider gemini --target-provider chatgpt --target-provider deepseek --raw-dir runtime/agent_runs --transport cdp
+python -m memorycollection.cli migrate-fresh --store data/memory_store.json --source-provider gemini --target-provider chatgpt --target-provider deepseek --raw-dir runtime/agent_runs --transport cdp
 ```
 
 国内矩阵示例：
 
 ```powershell
-python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider kimi --target-provider chatgpt --target-provider gemini --target-provider deepseek --target-provider doubao --raw-dir runtime/agent_runs --transport cdp
-python -m memorycollector.cli migrate-fresh --store data/memory_store.json --source-provider doubao --target-provider deepseek --target-provider kimi --raw-dir runtime/agent_runs --transport cdp
+python -m memorycollection.cli migrate-fresh --store data/memory_store.json --source-provider kimi --target-provider chatgpt --target-provider gemini --target-provider deepseek --target-provider doubao --raw-dir runtime/agent_runs --transport cdp
+python -m memorycollection.cli migrate-fresh --store data/memory_store.json --source-provider doubao --target-provider deepseek --target-provider kimi --raw-dir runtime/agent_runs --transport cdp
 ```
 
 每次迁移都应该使用新的 provider chat 来做提取和注入。运行卡住时检查 `pipeline_log=<path>`。当 agent 自己打开的页面会混淆后续 provider 选择或 CDP 交互时，应关闭 agent 自己打开且不再需要的页面；不要擅自关闭用户自己的页面。
@@ -152,7 +152,7 @@ python -m memorycollector.cli migrate-fresh --store data/memory_store.json --sou
 
 - 默认 workflow 是 CDP-first，并在 `runtime/agent_runs/` 下写入可读 UTF-8 artifacts。
 - 必须等 complete extraction 完成后，再构建或注入 prompts。
-- 使用当前运行 newly printed snapshot_id，并用 `python -m memorycollector.cli snapshots --store data/memory_store.json` 确认。
+- 使用当前运行 newly printed snapshot_id，并用 `python -m memorycollection.cli snapshots --store data/memory_store.json` 确认。
 - 每个 prompt file 旁边都保留 prompt metadata。
 - 提取和注入都应发生在 new chat 中。
 - target provider 支持长期记忆或个性化时，要要求它 save durable memory。
@@ -160,9 +160,9 @@ python -m memorycollector.cli migrate-fresh --store data/memory_store.json --sou
 ### 5. 验证结果
 
 ```powershell
-python -m memorycollector.cli snapshots --store data/memory_store.json
-python -m memorycollector.cli verify-pipeline --store data/memory_store.json --snapshot-id <snapshot_id>
-python -m memorycollector.cli memory-records --store data/memory_store.json --snapshot-id <snapshot_id>
+python -m memorycollection.cli snapshots --store data/memory_store.json
+python -m memorycollection.cli verify-pipeline --store data/memory_store.json --snapshot-id <snapshot_id>
+python -m memorycollection.cli memory-records --store data/memory_store.json --snapshot-id <snapshot_id>
 ```
 
 只有当前运行的 snapshot id 通过 `verify-pipeline` 后，才应该信任这次迁移。
@@ -172,12 +172,12 @@ python -m memorycollector.cli memory-records --store data/memory_store.json --sn
 启动本地 app：
 
 ```powershell
-python -m uvicorn memorycollector.app:app --host 127.0.0.1 --port 8766
+python -m uvicorn memorycollection.app:app --host 127.0.0.1 --port 8766
 ```
 
 打开 `http://127.0.0.1:8766/`。静态网页 UI 故意很窄，只展示全量 Memory Library，并允许编辑或删除本地记忆记录。迁移工作流、provider onboarding、浏览器自动化和 integration collection 都应由 agent 通过 CLI/API 执行，而不是作为通用前端按钮暴露。
 
-Memory Library 可以按来源筛选、按时间段筛选、按来源或时间分组，也可以切换最新优先或最旧优先排序。Windows 用户可以直接双击 `Open MemoryCollector.bat` 一键启动；脚本会在需要时启动本地 app 并打开浏览器。
+Memory Library 可以按来源筛选、按时间段筛选、按来源或时间分组，也可以切换最新优先或最旧优先排序。Windows 用户可以直接双击 `Open MemoryCollection.bat` 一键启动；脚本会在需要时启动本地 app 并打开浏览器。
 
 ## 外部 App 记忆
 
@@ -186,10 +186,10 @@ Memory Library 可以按来源筛选、按时间段筛选、按来源或时间�
 当前 direct/scaffold connector 包括 GitHub、Gmail、Google Calendar、Notion、Slack、LinkedIn、Google Drive 和 Calendar。GitHub 可以读取本地 git metadata，也可以在有 token 时按项目 query 抓取仓库 README、metadata 和 commit 摘要。Notion 可以通过真实 Notion API token 抓取页面、数据库、数据库行和 page block 内容。
 
 ```powershell
-python -m memorycollector.cli probe-integration --connector github
-python -m memorycollector.cli collect-integration --connector github --query finchat --save
-python -m memorycollector.cli probe-integration --connector notion
-python -m memorycollector.cli collect-integration --connector notion --query 申请季 --save
+python -m memorycollection.cli probe-integration --connector github
+python -m memorycollection.cli collect-integration --connector github --query finchat --save
+python -m memorycollection.cli probe-integration --connector notion
+python -m memorycollection.cli collect-integration --connector notion --query 申请季 --save
 ```
 
 GitHub 和 Notion 凭证保存在仓库本地 `local.env` 中。GitHub 使用 `GITHUB_PERSONAL_ACCESS_TOKEN`，Notion 使用 `NOTION_API_TOKEN`。不要提交这个文件。有 GitHub token 时，`finchat` 这类项目 query 会优先在 authenticated user 的仓库里搜索，再退回 GitHub public search。
@@ -204,7 +204,7 @@ linked app 的 setup 指南故意放在仓库根下，而不是内部 `docs/` �
 
 - Agent surface：面向 Codex、Cursor、Claude Code、GitHub Copilot、WorkBuddy、domestic_workspace_agent、Hermes-style agents 和 OpenClaw-style agents 的 CLI/API。
 - Static web UI：只做本地 Memory Library 管理。
-- Memory Library API：`GET /api/memory-library/sources`、`GET /api/memory-library/records`、`PATCH /api/memory-library/records/{memory_id}` 和 `DELETE /api/memory-library/records/{memory_id}`。
+- Memory Library API：`GET /api/memory-library/sources`、`GET /api/memory-library/records`、`GET /api/memory-library/records/{memory_id}`、`PATCH /api/memory-library/records/{memory_id}` 和 `DELETE /api/memory-library/records/{memory_id}`。
 
 ```text
 CLI / FastAPI / Static UI
@@ -218,24 +218,24 @@ CLI / FastAPI / Static UI
 
 关键模块：
 
-- `src/memorycollector/provider_profiles.py`：provider URL、selector、status、onboarding、source extraction、target injection 和 settings import metadata。
-- `src/memorycollector/agent_surface/products.py`：agent 产品 profile 和挂载说明。
-- `src/memorycollector/memory_normalization.py`：Pure Memory Package 生成与噪声过滤。
-- `src/memorycollector/automation/jobs.py`：automation task 的可序列化 job 进度。
-- `src/memorycollector/integrations/`：外部 app 和 MCP-ready connectors。
-- `src/memorycollector/connectors/cdp.py`：可信 Chrome CDP connector。
-- `src/memorycollector/connectors/web.py`：Playwright persistent-profile connector。
-- `src/memorycollector/transfer.py`：target handoff prompt 和 settings import payload。
-- `src/memorycollector/pipeline.py`：JSONL pipeline logging。
-- `src/memorycollector/memory_backends/`：未来自研记忆系统可替换的 backend 边界。
+- `src/memorycollection/provider_profiles.py`：provider URL、selector、status、onboarding、source extraction、target injection 和 settings import metadata。
+- `src/memorycollection/agent_surface/products.py`：agent 产品 profile 和挂载说明。
+- `src/memorycollection/memory_normalization.py`：Pure Memory Package 生成与噪声过滤。
+- `src/memorycollection/automation/jobs.py`：automation task 的可序列化 job 进度。
+- `src/memorycollection/integrations/`：外部 app 和 MCP-ready connectors。
+- `src/memorycollection/connectors/cdp.py`：可信 Chrome CDP connector。
+- `src/memorycollection/connectors/web.py`：Playwright persistent-profile connector。
+- `src/memorycollection/transfer.py`：target handoff prompt 和 settings import payload。
+- `src/memorycollection/pipeline.py`：JSONL pipeline logging。
+- `src/memorycollection/memory_backends/`：未来自研记忆系统可替换的 backend 边界。
 
 ## Agent 产品支持
 
-MemoryCollector 通过以下命令暴露 agent-facing capabilities：
+MemoryCollection 通过以下命令暴露 agent-facing capabilities：
 
 ```powershell
-python -m memorycollector.cli capabilities
-python -m memorycollector.cli capabilities --json
+python -m memorycollection.cli capabilities
+python -m memorycollection.cli capabilities --json
 ```
 
 当前 product profile 包括 Codex、Cursor、Claude Code / cc、GitHub Copilot Chat、WorkBuddy、`domestic_workspace_agent`、通用 `cn_agent_shell`、Hermes-style agents 和 OpenClaw-style agents。
@@ -244,19 +244,19 @@ python -m memorycollector.cli capabilities --json
 | --- | --- | --- | --- |
 | Codex | Verified | `repo_cli_workspace` | 从仓库终端运行稳定 CLI/API。 |
 | Cursor | Verified | `editor_terminal_workspace` | 读取 repo，并通过编辑器终端执行同一套命令。 |
-| Claude Code / cc | Verified | `repo_cli_workspace` | 应优先使用 MemoryCollector 命令，而不是临时手写 browser script。 |
+| Claude Code / cc | Verified | `repo_cli_workspace` | 应优先使用 MemoryCollection 命令，而不是临时手写 browser script。 |
 | GitHub Copilot Chat | Verified | `editor_terminal_workspace` | 读取 capability JSON，并通过 VS Code terminal 执行命令。 |
 | WorkBuddy | Adapter-ready | `repo_cli_workspace` | 面向国产 agent 的 repo access + command execution profile。 |
 | `domestic_workspace_agent` / `cn_agent_shell` | Adapter-ready | `repo_cli_workspace` | 面向具备 repo 读取和本地命令执行能力的通用国产 agent family。 |
 | Hermes / OpenClaw-style agents | Adapter-ready | `repo_cli_workspace` | 面向 agent shell 和 repo-mounted harness 的通用 profile。 |
 
-Agent 产品支持和 provider 支持是两条边界：`AgentProductProfile` 描述 agent 如何发现和执行 MemoryCollector；`ProviderAutomationProfile` 描述 Web LLM 页面如何交互；`IntegrationConnector` 描述外部 app 记忆如何收集。
+Agent 产品支持和 provider 支持是两条边界：`AgentProductProfile` 描述 agent 如何发现和执行 MemoryCollection；`ProviderAutomationProfile` 描述 Web LLM 页面如何交互；`IntegrationConnector` 描述外部 app 记忆如何收集。
 
 ## 新增 Provider 和 Connector
 
 新增 Web LLM provider：
 
-1. 在 `src/memorycollector/provider_profiles.py` 中新增 `ProviderAutomationProfile`。
+1. 在 `src/memorycollection/provider_profiles.py` 中新增 `ProviderAutomationProfile`。
 2. 端到端验证前使用 `automation_status="scaffold"`。
 3. 添加 start URL、new-chat selector、input selector、send selector、assistant response selector 和 onboarding notes。
 4. 为 metadata 与 connector 行为补 focused tests。
@@ -264,7 +264,7 @@ Agent 产品支持和 provider 支持是两条边界：`AgentProductProfile` 描
 
 新增外部 app connector：
 
-1. 在 `src/memorycollector/integrations/` 下实现 `IntegrationConnector`。
+1. 在 `src/memorycollection/integrations/` 下实现 `IntegrationConnector`。
 2. 返回稳定的 `source_id`、`record_id`、title、text、URL 和 metadata。
 3. 凭证放在 local env file 或用户自己的 secret store 中。
 4. 用 fake API response 写单元测试，再补 CLI/API smoke path。
@@ -272,7 +272,7 @@ Agent 产品支持和 provider 支持是两条边界：`AgentProductProfile` 描
 
 ## 隐私与本地数据
 
-MemoryCollector 是 local-first 工具。除非用户主动分享，否则私密记忆和运行产物只保存在用户机器上。
+MemoryCollection 是 local-first 工具。除非用户主动分享，否则私密记忆和运行产物只保存在用户机器上。
 
 敏感本地路径：
 
@@ -287,7 +287,7 @@ MemoryCollector 是 local-first 工具。除非用户主动分享，否则私密
 
 ## Pure Memory 管理
 
-MemoryCollector 把三层内容分开：
+MemoryCollection 把三层内容分开：
 
 - Exact extracted answers：权威本地审计证据，不作为默认迁移表面。
 - Pure Memory Package：过滤 UI 文本、retry metadata、checked-entry notes 和 self-check-only 内容后的去重 durable memory candidates。
@@ -297,7 +297,7 @@ MemoryCollector 把三层内容分开：
 
 ## 未来集成
 
-项目在 `src/memorycollector/integrations/` 为 Web LLM 之外的个人上下文来源预留扩展空间，包括：
+项目在 `src/memorycollection/integrations/` 为 Web LLM 之外的个人上下文来源预留扩展空间，包括：
 
 - Slack 或 Microsoft Teams threads
 - Gmail 或 Outlook messages
@@ -327,6 +327,7 @@ API 通过 `GET /api/integrations` 和 `POST /api/integrations/{connector_id}/co
 - `GET /api/memory/records`
 - `GET /api/memory/records/{snapshot_id}`
 - `GET /api/memory-library/records`
+- `GET /api/memory-library/records/{memory_id}`
 - `PATCH /api/memory-library/records/{memory_id}`
 - `DELETE /api/memory-library/records/{memory_id}`
 - `POST /api/transfer`
@@ -336,6 +337,8 @@ API 通过 `GET /api/integrations` 和 `POST /api/integrations/{connector_id}/co
 - `GET /api/automation/jobs/{job_id}`
 - `POST /api/migrations`
 - `POST /api/service/shutdown`
+
+`GET /api/memory-library/records` 面向本地 UI 做了轻量化，默认不返回完整 `text` 和较大的 `metadata`。审计或导出流程需要完整载荷时，可以使用 `include_text=true`、`include_metadata=true`，或调用单条记录详情路由。
 
 ## 开发
 
@@ -367,18 +370,18 @@ python -m ruff check .
 启动脚本：
 
 ```powershell
-.\open_memorycollector.ps1
-.\start_memorycollector.ps1
-.\close_memorycollector.ps1
+.\open_memorycollection.ps1
+.\start_memorycollection.ps1
+.\close_memorycollection.ps1
 ```
 
 Windows 双击脚本：
 
 ```text
-Open MemoryCollector.bat
-Close MemoryCollector.bat
+Open MemoryCollection.bat
+Close MemoryCollection.bat
 ```
 
 ## License
 
-MemoryCollector 使用 [MIT License](LICENSE) 发布。
+MemoryCollection 使用 [MIT License](LICENSE) 发布。

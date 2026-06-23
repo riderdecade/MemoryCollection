@@ -14,7 +14,7 @@ if [ ! -x "$VENV_PY" ]; then
   python3 -m venv "$ROOT/.venv"
 fi
 
-echo "Installing MemoryCollector dependencies..." >&2
+echo "Installing MemoryCollection dependencies..." >&2
 "$VENV_PY" -m pip install --upgrade pip >&2
 "$VENV_PY" -m pip install -e ".[dev]" >&2
 "$VENV_PY" -m playwright install chromium >&2

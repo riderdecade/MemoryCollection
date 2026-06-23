@@ -2,8 +2,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memorycollector.models import MemorySnapshot
-from memorycollector.storage import JsonSnapshotStore, SnapshotNotFoundError
+from memorycollection.models import MemorySnapshot
+from memorycollection.storage import JsonSnapshotStore, SnapshotNotFoundError
 
 
 def _snapshot(snapshot_id: str, raw_text: str, created_at: str) -> MemorySnapshot:

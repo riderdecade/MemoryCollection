@@ -1,7 +1,7 @@
 import pytest
 
-from memorycollector.models import MemorySnapshot
-from memorycollector.transfer import build_settings_import_text, build_transfer_prompt
+from memorycollection.models import MemorySnapshot
+from memorycollection.transfer import build_settings_import_text, build_transfer_prompt
 
 
 DOMESTIC_TARGETS = ("deepseek", "kimi", "doubao", "qwen", "yuanbao")

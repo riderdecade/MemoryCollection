@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE_ROOT = ROOT / "src" / "memorycollector"
+PACKAGE_ROOT = ROOT / "src" / "memorycollection"
 
 
 def test_domain_packages_make_major_surfaces_visible():
@@ -16,18 +16,18 @@ def test_domain_packages_make_major_surfaces_visible():
 
 def test_core_compatibility_modules_delegate_to_domain_packages():
     expected_modules = {
-        "memorycollector.agent_tasks": "memorycollector.agent_surface.tasks",
-        "memorycollector.browser_detect": "memorycollector.environment.browser_detect",
-        "memorycollector.freshness": "memorycollector.web_llm.freshness",
-        "memorycollector.integration_memory": "memorycollector.local_memory.integration_memory",
-        "memorycollector.memory_library": "memorycollector.local_memory.memory_library",
-        "memorycollector.memory_normalization": "memorycollector.web_llm.memory_normalization",
-        "memorycollector.onboarding": "memorycollector.agent_surface.onboarding",
-        "memorycollector.provider_profiles": "memorycollector.web_llm.provider_profiles",
-        "memorycollector.question_packs": "memorycollector.web_llm.question_packs",
-        "memorycollector.storage": "memorycollector.local_memory.storage",
-        "memorycollector.transfer": "memorycollector.web_llm.transfer",
-        "memorycollector.verification": "memorycollector.web_llm.verification",
+        "memorycollection.agent_tasks": "memorycollection.agent_surface.tasks",
+        "memorycollection.browser_detect": "memorycollection.environment.browser_detect",
+        "memorycollection.freshness": "memorycollection.web_llm.freshness",
+        "memorycollection.integration_memory": "memorycollection.local_memory.integration_memory",
+        "memorycollection.memory_library": "memorycollection.local_memory.memory_library",
+        "memorycollection.memory_normalization": "memorycollection.web_llm.memory_normalization",
+        "memorycollection.onboarding": "memorycollection.agent_surface.onboarding",
+        "memorycollection.provider_profiles": "memorycollection.web_llm.provider_profiles",
+        "memorycollection.question_packs": "memorycollection.web_llm.question_packs",
+        "memorycollection.storage": "memorycollection.local_memory.storage",
+        "memorycollection.transfer": "memorycollection.web_llm.transfer",
+        "memorycollection.verification": "memorycollection.web_llm.verification",
     }
 
     for compat_name, canonical_name in expected_modules.items():

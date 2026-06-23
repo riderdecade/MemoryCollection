@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from memorycollector.integrations.notion import NotionIntegrationConnector
+from memorycollection.integrations.notion import NotionIntegrationConnector
 
 
 class _FakeResponse:
@@ -192,7 +192,7 @@ def test_notion_connector_recursively_extracts_nested_page_block_content():
                             "id": "paragraph-1",
                             "type": "paragraph",
                             "paragraph": {
-                                "rich_text": [{"plain_text": "Mention FinChat and MemoryCollector in the portfolio."}]
+                                "rich_text": [{"plain_text": "Mention FinChat and MemoryCollection in the portfolio."}]
                             },
                         }
                     ]
@@ -207,7 +207,7 @@ def test_notion_connector_recursively_extracts_nested_page_block_content():
     assert len(records) == 1
     assert "Application season details" in records[0].text
     assert "Prepare writing samples." in records[0].text
-    assert "Mention FinChat and MemoryCollector in the portfolio." in records[0].text
+    assert "Mention FinChat and MemoryCollection in the portfolio." in records[0].text
     assert any("/v1/blocks/todo-1/children" in url for url in calls)
 
 

@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from memorycollector.integrations.github import probe_github_account_connection
-from memorycollector.integrations.mcp_client import StdioMcpToolClient, mcp_client_from_environment
-from memorycollector.local_env import DEFAULT_LOCAL_ENV_PATH, PROJECT_ROOT, load_local_env
+from memorycollection.integrations.github import probe_github_account_connection
+from memorycollection.integrations.mcp_client import StdioMcpToolClient, mcp_client_from_environment
+from memorycollection.local_env import DEFAULT_LOCAL_ENV_PATH, PROJECT_ROOT, load_local_env
 
 
 def test_default_local_env_path_points_to_repository_root():
@@ -18,7 +18,7 @@ def test_load_local_env_parses_file_and_preserves_existing_values(tmp_path):
     env_file = tmp_path / "local.env"
     env_file.write_text(
         "# local secrets\n"
-        "export MEMORYCOLLECTOR_MCP_GITHUB_COMMAND=npx --yes @modelcontextprotocol/server-github\n"
+        "export MEMORYCOLLECTION_MCP_GITHUB_COMMAND=npx --yes @modelcontextprotocol/server-github\n"
         "GITHUB_PERSONAL_ACCESS_TOKEN=\"from-file\"\n"
         "EMPTY_VALUE=\n",
         encoding="utf-8",
@@ -27,9 +27,9 @@ def test_load_local_env_parses_file_and_preserves_existing_values(tmp_path):
 
     loaded = load_local_env(path=env_file, environ=environ)
 
-    assert loaded["MEMORYCOLLECTOR_MCP_GITHUB_COMMAND"] == "npx --yes @modelcontextprotocol/server-github"
+    assert loaded["MEMORYCOLLECTION_MCP_GITHUB_COMMAND"] == "npx --yes @modelcontextprotocol/server-github"
     assert loaded["GITHUB_PERSONAL_ACCESS_TOKEN"] == "from-file"
-    assert environ["MEMORYCOLLECTOR_MCP_GITHUB_COMMAND"] == "npx --yes @modelcontextprotocol/server-github"
+    assert environ["MEMORYCOLLECTION_MCP_GITHUB_COMMAND"] == "npx --yes @modelcontextprotocol/server-github"
     assert environ["GITHUB_PERSONAL_ACCESS_TOKEN"] == "from-process"
     assert environ["EMPTY_VALUE"] == ""
 
@@ -37,11 +37,11 @@ def test_load_local_env_parses_file_and_preserves_existing_values(tmp_path):
 def test_mcp_client_from_environment_reads_local_env_file(tmp_path, monkeypatch):
     env_file = tmp_path / "local.env"
     env_file.write_text(
-        "MEMORYCOLLECTOR_MCP_GITHUB_COMMAND=npx --yes @modelcontextprotocol/server-github\n",
+        "MEMORYCOLLECTION_MCP_GITHUB_COMMAND=npx --yes @modelcontextprotocol/server-github\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr("memorycollector.local_env.DEFAULT_LOCAL_ENV_PATH", env_file)
-    monkeypatch.delenv("MEMORYCOLLECTOR_MCP_GITHUB_COMMAND", raising=False)
+    monkeypatch.setattr("memorycollection.local_env.DEFAULT_LOCAL_ENV_PATH", env_file)
+    monkeypatch.delenv("MEMORYCOLLECTION_MCP_GITHUB_COMMAND", raising=False)
 
     client = mcp_client_from_environment("github")
 
@@ -52,7 +52,7 @@ def test_mcp_client_from_environment_reads_local_env_file(tmp_path, monkeypatch)
 def test_probe_github_account_connection_reads_token_from_local_env_file(tmp_path, monkeypatch):
     env_file = tmp_path / "local.env"
     env_file.write_text("GITHUB_PERSONAL_ACCESS_TOKEN=test-token\n", encoding="utf-8")
-    monkeypatch.setattr("memorycollector.local_env.DEFAULT_LOCAL_ENV_PATH", env_file)
+    monkeypatch.setattr("memorycollection.local_env.DEFAULT_LOCAL_ENV_PATH", env_file)
     monkeypatch.delenv("GITHUB_PERSONAL_ACCESS_TOKEN", raising=False)
 
     class FakeResponse:
