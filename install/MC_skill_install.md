@@ -58,7 +58,7 @@ Check in order:
 
 | # | Condition | Branch |
 |---|-----------|--------|
-| 1 | `.venv\Scripts\python.exe` exists AND running `.\.venv\Scripts\python.exe -m memorycollection.cli --help` succeeds | **Update** → §1C |
+| 1 | A functional `.venv` exists (`.venv\Scripts\python.exe` on Windows, `.venv/bin/python` on macOS/Linux) AND `python -m memorycollection.cli --help` succeeds from inside the MC directory | **Update** → §1C |
 | 2 | Neither of the above | **Fresh install** → go to §0.2, then §0.3 (prerequisites check), then §1A (Windows) or §1B (Unix) |
 
 ### 0.2 OS Detection
@@ -75,7 +75,9 @@ Determine which platform-specific section to use:
 
 ### 0.3 Prerequisites Check (MANDATORY before git clone)
 
-The Agent MUST verify these BEFORE attempting any install step. Report failures immediately — don't proceed.
+The Agent MUST verify these BEFORE attempting any install step. Run the block matching the OS detected in §0.2.
+
+**Windows:**
 
 ```powershell
 # --- Python 3.11+ ---
@@ -115,6 +117,46 @@ try {
     $net = Invoke-RestMethod -Uri "https://github.com" -TimeoutSec 10 -Method Head
     Write-Host "[OK] Network: GitHub reachable"
 } catch { Write-Host "[WARN] Cannot reach github.com — git clone may fail" }
+```
+
+**macOS / Linux:**
+
+```bash
+# --- Python 3.11+ ---
+PY_FOUND=false
+for cmd in python3.11 python3.12 python3.13 python3; do
+    if command -v "$cmd" >/dev/null 2>&1; then
+        VER=$("$cmd" --version 2>&1 | grep -oP '\d+\.\d+' || true)
+        MAJOR=$(echo "${VER:-0.0}" | cut -d. -f1)
+        MINOR=$(echo "${VER:-0.0}" | cut -d. -f2)
+        if [ "${MAJOR:-0}" -ge 3 ] && [ "${MINOR:-0}" -ge 11 ]; then
+            echo "[OK] Python: $cmd ($VER)"
+            PY_FOUND=true
+            break
+        fi
+    fi
+done
+if [ "$PY_FOUND" = false ]; then echo "[MISSING] Python 3.11+ — install from https://www.python.org/downloads/ or 'brew install python@3.11'"; exit 1; fi
+
+# --- Git ---
+if command -v git >/dev/null 2>&1; then echo "[OK] Git: $(git --version)"; else echo "[MISSING] Git — install from https://git-scm.com/downloads"; exit 1; fi
+
+# --- Chrome/Chromium ---
+CHROME_FOUND=false
+for p in \
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
+    "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge" \
+    "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser" \
+    "/usr/bin/google-chrome" "/usr/bin/google-chrome-stable" \
+    "/usr/bin/chromium" "/usr/bin/chromium-browser" \
+    "/usr/bin/microsoft-edge" "/usr/bin/brave-browser"; do
+    if [ -x "$p" ]; then echo "[OK] Browser: $p"; CHROME_FOUND=true; break; fi
+done
+if [ "$CHROME_FOUND" = false ]; then echo "[WARN] No Chromium browser found at standard paths."; fi
+
+# --- Network (can we reach GitHub?) ---
+if curl -sf --max-time 10 -o /dev/null https://github.com; then echo "[OK] Network: GitHub reachable"
+else echo "[WARN] Cannot reach github.com — git clone may fail"; fi
 ```
 
 The Agent MUST report the result as:
@@ -242,52 +284,125 @@ Set-Location $MC_HOME
 
 ## 1B. Fresh Install — macOS / Linux
 
+> The Agent executes the bash block below. It is self-contained: clone, venv, pip, Playwright, local.env, directories, and verification. No other files are needed.
+
+### Step 1: Clone + Install
+
 ```bash
 set -euo pipefail
+
+# Where MemoryCollection will live
 MC_HOME="$HOME/MemoryCollection"
 
+# Clone if not already present
 if [ ! -d "$MC_HOME" ]; then
+    echo "==> Cloning MemoryCollection to $MC_HOME"
     git clone https://github.com/riderdecade/MemoryCollection.git "$MC_HOME"
 fi
+
+# All subsequent commands run from the repo root
 cd "$MC_HOME"
 
-# Find Python 3.11+
-PY_CMD=""
-for cmd in python3.11 python3.12 python3.13 python3; do
-    if command -v "$cmd" >/dev/null 2>&1; then
-        VER=$("$cmd" --version 2>&1 | grep -oP '\d+\.\d+')
-        if [ "$(echo "$VER" | cut -d. -f1)" -ge 3 ] && [ "$(echo "$VER" | cut -d. -f2)" -ge 11 ]; then
-            PY_CMD="$cmd"; break
-        fi
-    fi
-done
-if [ -z "$PY_CMD" ]; then echo "FATAL: Python 3.11+ required"; exit 1; fi
-
+# Run the one-shot installer
 if [ -f "./install.sh" ]; then
+    echo "==> Running install.sh"
     bash ./install.sh
 else
-    "$PY_CMD" -m venv .venv
+    # Fallback: repo cloned before install.sh was added to the tree
+    echo "[WARN] install.sh not found — running inline setup"
+
+    # --- Find a working Python 3.11+ ---
+    PY_CMD=""
+    for cmd in python3.11 python3.12 python3.13 python3; do
+        if command -v "$cmd" >/dev/null 2>&1; then
+            VER=$("$cmd" --version 2>&1 | grep -oP '\d+\.\d+' || true)
+            MAJOR=$(echo "${VER:-0.0}" | cut -d. -f1)
+            MINOR=$(echo "${VER:-0.0}" | cut -d. -f2)
+            if [ "${MAJOR:-0}" -ge 3 ] && [ "${MINOR:-0}" -ge 11 ]; then
+                PY_CMD="$cmd"
+                echo "    Using Python: $PY_CMD ($VER)"
+                break
+            fi
+        fi
+    done
+    if [ -z "$PY_CMD" ]; then
+        echo "FATAL: No Python 3.11+ found. Install from https://www.python.org/downloads/ or 'brew install python@3.11' on macOS."
+        exit 1
+    fi
+
+    # --- Create venv ---
+    if [ ! -x ".venv/bin/python" ]; then
+        "$PY_CMD" -m venv .venv
+    fi
+
+    # --- pip install ---
     ./.venv/bin/python -m pip install --upgrade pip
     ./.venv/bin/python -m pip install -e ".[dev]"
+
+    # --- Playwright ---
     ./.venv/bin/python -m playwright install chromium
-    [ ! -f "local.env" ] && cp local.env.example local.env
+
+    # --- local.env template ---
+    if [ ! -f "local.env" ]; then cp local.env.example local.env; fi
+
+    # --- Runtime directories ---
     mkdir -p runtime/agent_runs data
 fi
 
-./.venv/bin/python -m memorycollection.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs
+# --- Verify core functionality ---
+echo ""
+echo "==> Verifying installation"
+./.venv/bin/python -m memorycollection.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs || true
+# doctor exit code may be non-zero for non-fatal reasons (OpenCLI absent).
 ./.venv/bin/python -m memorycollection.cli capabilities
+if [ $? -ne 0 ]; then
+    echo "FATAL: capabilities check failed — pip install may be incomplete"
+    exit 1
+fi
+
+echo ""
+echo "Installation complete. Location: $MC_HOME"
 ```
 
-Proceed to §2 for CDP and provider verification.
+**Agent: if the block exits non-zero, read the error message.**
+- `git clone failed` → network or git missing → tell user to check
+- `No Python 3.11+ found` → tell user: install via `brew install python@3.11` (macOS) or `apt install python3.11` (Ubuntu), or https://www.python.org/downloads/
+- `venv creation failed` → Debian/Ubuntu may need `apt install python3.11-venv`
+- `pip install failed` → check for C++ build tools (`xcode-select --install` on macOS, `build-essential` on Ubuntu)
+- Any other failure → re-run the block; `install.sh` is idempotent
+
+### Step 2: Verify CDP and Providers
+
+```bash
+cd "$HOME/MemoryCollection"
+./.venv/bin/python -m memorycollection.cli cdp-status
+./.venv/bin/python -m memorycollection.cli check-logins --provider chatgpt --provider gemini --provider deepseek --provider kimi
+```
+
+| Output | Action |
+|--------|--------|
+| CDP reachable | ✅ |
+| `Connection refused` | Start CDP Chrome → §3 |
+| `likely_logged_in` | ✅ Provider ready |
+| `no_tab` | Run `./.venv/bin/python -m memorycollection.cli cdp-open --provider <name>` |
+| `login_required` or CAPTCHA/MFA | Send `USER_ACTION_REQUIRED` → §4 |
 
 ---
 
 ## 1C. Update Existing Install
 
+**Windows:**
 ```powershell
 Set-Location $MC_HOME
 git pull --ff-only
 .\install.ps1   # idempotent — skips done steps, upgrades pip packages
+```
+
+**macOS / Linux:**
+```bash
+cd "$HOME/MemoryCollection"
+git pull --ff-only
+bash ./install.sh   # idempotent — skips done steps, upgrades pip packages
 ```
 
 If `git pull` fails: tell the user "MemoryCollection has local changes preventing update. Stash, commit, or discard them, then re-run."
@@ -298,13 +413,20 @@ Proceed to §2.
 
 ## 2. Verification Gate (MANDATORY)
 
-> The `install.ps1` script already ran `doctor` and `capabilities`. If the script completed without throwing, §2.1 is ✅. The Agent only needs to verify CDP and providers.
+> The installer script (`install.ps1` / `install.sh`) already ran `doctor` and `capabilities`. If the script completed without throwing, §2.1 is ✅. The Agent only needs to verify CDP and providers.
 
 ### 2.1 CDP Status
 
+**Windows:**
 ```powershell
 Set-Location $MC_HOME
 .\.venv\Scripts\python.exe -m memorycollection.cli cdp-status
+```
+
+**macOS / Linux:**
+```bash
+cd "$HOME/MemoryCollection"
+./.venv/bin/python -m memorycollection.cli cdp-status
 ```
 
 | Output | Action |
@@ -314,15 +436,21 @@ Set-Location $MC_HOME
 
 ### 2.2 Provider Logins
 
+**Windows:**
 ```powershell
 .\.venv\Scripts\python.exe -m memorycollection.cli check-logins --provider chatgpt --provider gemini --provider deepseek --provider kimi
+```
+
+**macOS / Linux:**
+```bash
+./.venv/bin/python -m memorycollection.cli check-logins --provider chatgpt --provider gemini --provider deepseek --provider kimi
 ```
 
 ### 2.3 Gate Summary — the Agent MUST report:
 
 ```text
 VERIFICATION:
-[✅/❌] Installation (install.ps1 or inline)
+[✅/❌] Installation (install.ps1 / install.sh)
 [✅/❌] cdp-status reachable
 [✅/❌] chatgpt=<s> gemini=<s> deepseek=<s> kimi=<s>
 ```
@@ -335,18 +463,16 @@ VERIFICATION:
 
 > **IMPORTANT — Why you may need to re-login:**
 > 
-> By default, CDP Chrome opens with a **dedicated debug profile** at `$MC_HOME\runtime\debug-chrome-profile`. This is a clean, isolated profile — it does NOT carry over cookies, saved logins, or session data from your normal Chrome browsing. This is intentional: CDP debugging is sandboxed from your personal browsing to prevent interference.
+> By default, CDP Chrome opens with a **dedicated debug profile**. This is a clean, isolated profile — it does NOT carry over cookies, saved logins, or session data from your normal Chrome browsing. The first time you open CDP Chrome, all LLM web apps will show as **logged out**. Log in once inside this CDP Chrome window, and the debug profile persists your sessions across restarts.
 > 
-> **Consequence:** the first time you open CDP Chrome (or when `$MC_HOME` changes), all LLM web apps will show as **logged out**. You must log into each provider once inside this CDP Chrome window. After that, the debug profile persists your login sessions across restarts — as long as you keep the same `$MC_HOME`.
-> 
-> **Alternative:** if you want to reuse your existing Chrome logins and avoid re-authentication, use `-UseDefaultProfile`. WARNING: this uses your main Chrome profile, which means:
-> - You CANNOT have normal Chrome open at the same time (profile lock conflict)
-> - CDP operations use your real, authenticated browsing session — be cautious
+> **Alternative:** if you want to reuse your existing Chrome logins and avoid re-authentication, use `-UseDefaultProfile` (Windows) or `--use-default-profile` (macOS/Linux). WARNING: you CANNOT have normal Chrome open at the same time (profile lock conflict).
+
+### Windows
 
 ```powershell
 Set-Location $MC_HOME
 
-# Standard: dedicated debug profile (recommended — isolates CDP from personal browsing)
+# Standard: dedicated debug profile (recommended)
 .\skills\memorycollection-skill\scripts\start_debug_chrome.ps1 -Urls @(
     "https://chatgpt.com/",
     "https://gemini.google.com/app",
@@ -354,17 +480,36 @@ Set-Location $MC_HOME
     "https://www.kimi.com/"
 )
 
-# If Chrome is at a non-default path:
-.\skills\memorycollection-skill\scripts\start_debug_chrome.ps1 -ChromePath "<path>" -Urls @(...)
+# Custom Chrome path:
+.\skills\memorycollection-skill\scripts\start_debug_chrome.ps1 -ChromePath "C:\Program Files\Google\Chrome\Application\chrome.exe" -Urls @(...)
 
-# To reuse existing logins (default Chrome profile):
+# Reuse existing logins:
 .\skills\memorycollection-skill\scripts\start_debug_chrome.ps1 -UseDefaultProfile -Urls @(...)
+
+# Verify:
+Invoke-RestMethod -Uri "http://127.0.0.1:9222/json/version"
 ```
 
-Verify the endpoint is reachable:
+### macOS / Linux
 
-```powershell
-Invoke-RestMethod -Uri "http://127.0.0.1:9222/json/version"
+```bash
+cd "$HOME/MemoryCollection"
+
+# Standard: dedicated debug profile (recommended)
+./skills/memorycollection-skill/scripts/start_debug_chrome.sh \
+    "https://chatgpt.com/" \
+    "https://gemini.google.com/app" \
+    "https://chat.deepseek.com/" \
+    "https://www.kimi.com/"
+
+# Custom Chrome path:
+./skills/memorycollection-skill/scripts/start_debug_chrome.sh --chrome-path "/path/to/chrome" <urls...>
+
+# Reuse existing logins:
+./skills/memorycollection-skill/scripts/start_debug_chrome.sh --use-default-profile <urls...>
+
+# Verify:
+curl -sf "http://127.0.0.1:9222/json/version"
 ```
 
 ---
@@ -394,13 +539,20 @@ Only if the user wants Notion / GitHub memory extraction.
 | Notion | `NOTION_API_TOKEN` | [linked_apps/notion.md](linked_apps/notion.md) |
 | GitHub | `GITHUB_PERSONAL_ACCESS_TOKEN` | [linked_apps/github.md](linked_apps/github.md) |
 
-Guide the user: "Add `<ENV_KEY>=<your_token>` to the `local.env` file at `$MC_HOME\local.env`."
+Guide the user: "Add `<ENV_KEY>=<your_token>` to the `local.env` file inside your MemoryCollection directory."
 
 Verify the link:
 
+**Windows:**
 ```powershell
 Set-Location $MC_HOME
 .\.venv\Scripts\python.exe -m memorycollection.cli probe-integration --connector <connector>
+```
+
+**macOS / Linux:**
+```bash
+cd "$HOME/MemoryCollection"
+./.venv/bin/python -m memorycollection.cli probe-integration --connector <connector>
 ```
 
 Expected: `status=authenticated, auth_account_name=<name>`.
@@ -409,9 +561,16 @@ Expected: `status=authenticated, auth_account_name=<name>`.
 
 ## 6. First-Run Smoke Test
 
+**Windows:**
 ```powershell
 Set-Location $MC_HOME
 .\.venv\Scripts\python.exe -m memorycollection.cli migrate-fresh --store data\memory_store.json --source-provider chatgpt --target-provider gemini --raw-dir runtime\agent_runs --transport cdp
+```
+
+**macOS / Linux:**
+```bash
+cd "$HOME/MemoryCollection"
+./.venv/bin/python -m memorycollection.cli migrate-fresh --store data/memory_store.json --source-provider chatgpt --target-provider gemini --raw-dir runtime/agent_runs --transport cdp
 ```
 
 Watch for `progress_step=N/8`. If a target fails, use the printed `resume_hint=inject target=<provider>` command — **never re-extract the source just to retry one failed target.**
@@ -426,13 +585,22 @@ MemoryCollection is now installed. The Agent should load the runtime skill for d
 Read skills/memorycollection-skill/SKILL.md for web LLM migration and external app memory workflows.
 ```
 
-Key runtime commands:
+Key runtime commands (from repo root):
 
+**Windows (PowerShell):**
 ```powershell
-python -m memorycollection.cli migrate-fresh --store data\memory_store.json --source-provider <src> --target-provider <tgt> --raw-dir runtime\agent_runs --transport cdp
-python -m memorycollection.cli collect-memory --connector notion --query <topic> --save
-python -m memorycollection.cli collect-memory --connector github --query <topic> --save
-python -m memorycollection.cli memory-records --store data\memory_store.json
+.\.venv\Scripts\python.exe -m memorycollection.cli migrate-fresh --store data\memory_store.json --source-provider <src> --target-provider <tgt> --raw-dir runtime\agent_runs --transport cdp
+.\.venv\Scripts\python.exe -m memorycollection.cli collect-memory --connector notion --query <topic> --save
+.\.venv\Scripts\python.exe -m memorycollection.cli collect-memory --connector github --query <topic> --save
+.\.venv\Scripts\python.exe -m memorycollection.cli memory-records --store data\memory_store.json
+```
+
+**macOS / Linux:**
+```bash
+./.venv/bin/python -m memorycollection.cli migrate-fresh --store data/memory_store.json --source-provider <src> --target-provider <tgt> --raw-dir runtime/agent_runs --transport cdp
+./.venv/bin/python -m memorycollection.cli collect-memory --connector notion --query <topic> --save
+./.venv/bin/python -m memorycollection.cli collect-memory --connector github --query <topic> --save
+./.venv/bin/python -m memorycollection.cli memory-records --store data/memory_store.json
 ```
 
 ---
@@ -441,17 +609,18 @@ python -m memorycollection.cli memory-records --store data\memory_store.json
 
 | Symptom | Root cause | Action |
 |---------|------------|--------|
-| `gbk codec can't encode` | Windows GBK console | `$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new()` or use `--output-file` |
-| `pip install` fails | Missing C++ compiler | `pip install --upgrade pip setuptools wheel` then retry |
-| CDP `Connection refused` | Chrome not started or wrong port | Start Chrome (§3), verify `http://127.0.0.1:9222/json/version` |
+| `gbk codec can't encode` (Win) | Windows GBK console | `$OutputEncoding = [Text.UTF8Encoding]::new()` or use `--output-file` |
+| `pip install` fails | Missing C++ compiler | Windows: install Visual C++ build tools. macOS: `xcode-select --install`. Linux: `apt install build-essential`. Then retry. |
+| CDP `Connection refused` | Chrome not started or wrong port | Start Chrome (§3); verify: `curl -sf http://127.0.0.1:9222/json/version` |
 | `no_tab` for a provider | Provider page not open in CDP browser | `cdp-open --provider <provider>` |
 | `login_required` | Session expired or not logged in | `USER_ACTION_REQUIRED` (§4) |
 | `element not found` during migrate | Provider updated their UI | Check for newer MC version. Fall back to manual capture for that provider. |
-| `venv creation failed` | venv module missing (Debian/Ubuntu) | `apt install python3.11-venv` |
+| `venv creation failed` (macOS) | Homebrew Python missing venv | `brew install python@3.11` (includes venv) |
+| `venv creation failed` (Debian/Ubuntu) | venv module stripped from apt Python | `apt install python3.11-venv` |
 | `git pull` merge conflict | Local file edits | User must stash, discard, or commit |
-| install.ps1 exits with [WARN] | Non-fatal issue (e.g., OpenCLI absent) | Review the specific warning. `OpenCLI.*required=false` is safe to ignore. |
-| install.ps1 exits with [FATAL] | Hard failure | Read the [FATAL] message. Fix and re-run (script is idempotent). |
-| All providers show `logged_out` after CDP Chrome starts | Dedicated debug profile — no cookies from normal Chrome | This is expected behavior (§3). Log into each provider inside the CDP Chrome window. Or use `-UseDefaultProfile`. |
+| `install.ps1` / `install.sh` exits with [WARN] | Non-fatal issue (e.g., OpenCLI absent) | Review the specific warning. `OpenCLI.*required=false` is safe to ignore. |
+| `install.ps1` / `install.sh` exits with [FATAL] | Hard failure | Read the [FATAL] message. Fix and re-run (script is idempotent). |
+| All providers show `logged_out` after CDP Chrome starts | Dedicated debug profile — no cookies from normal Chrome | This is expected behavior (§3). Log into each provider inside the CDP Chrome window. Or use `-UseDefaultProfile` / `--use-default-profile`. |
 
 ---
 
@@ -474,18 +643,17 @@ python -m memorycollection.cli memory-records --store data\memory_store.json
 ```text
 MemoryCollection is installed and verified on this machine.
 
-- Location: $MC_HOME
-- Python:   .venv\Scripts\python.exe
+- Location: <MC_HOME>
 - CDP:      http://127.0.0.1:9222
 - Ready providers: <list>
-- Memory store: data\memory_store.json
+- Memory store: <MC_HOME>/data/memory_store.json
 
 Next steps:
-1. Memory Library UI: python -m uvicorn memorycollection.app:app --host 127.0.0.1 --port 8766
-   Then open http://127.0.0.1:8766/
-2. Run a migration: python -m memorycollection.cli migrate-fresh --store data\memory_store.json --source-provider chatgpt --target-provider gemini --raw-dir runtime\agent_runs --transport cdp
-3. Collect external memories: python -m memorycollection.cli collect-integration --connector github --query <topic> --save
-4. Read the runtime skill: skills\memorycollection-skill\SKILL.md
+1. Memory Library UI: cd <MC_HOME> && python -m uvicorn memorycollection.app:app --host 127.0.0.1 --port 8766
+   Open http://127.0.0.1:8766/
+2. Run a migration (see §6)
+3. Collect external memories (see §5)
+4. Read the runtime skill: <MC_HOME>/skills/memorycollection-skill/SKILL.md
 
 Provider logins stay in the visible Chrome browser profile. MemoryCollection does not store passwords.
 ```
@@ -497,7 +665,7 @@ Provider logins stay in the visible Chrome browser profile. MemoryCollection doe
 When bundled as a Shadow internal skill:
 
 1. Shadow embeds this file via `go:embed` and registers it as the `memorycollection-install` skill.
-2. The `install.ps1` script auto-detects Shadow-bundled paths (`~/.shadow/bundled/memorycollection/`).
+2. The `install.ps1` (Windows) / `install.sh` (macOS/Linux) scripts auto-detect Shadow-bundled paths (`~/.shadow/bundled/memorycollection/`).
 3. All `python -m memorycollection.cli` commands work from the bundled directory.
 4. To bridge MC ↔ Shadow memory: set `MEMORY_ARCHITECTURE_BACKEND=shadow`, `MEMORY_ARCHITECTURE_ENDPOINT=http://127.0.0.1:7878` in `local.env`.
 

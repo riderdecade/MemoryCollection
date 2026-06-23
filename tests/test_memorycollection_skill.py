@@ -65,9 +65,10 @@ def test_skill_documents_explicit_user_intervention_prompts():
 
 
 def test_skill_documents_fresh_complete_migration_guardrails():
+    # Core migration guardrails are documented in AGENTS.md and skills/SKILL.md.
+    # README is intentionally a terse quick-start; it does not repeat every guardrail.
     paths = [
         ROOT / "AGENTS.md",
-        ROOT / "README.md",
         ROOT / "skills" / "memorycollection-skill" / "SKILL.md",
     ]
 
@@ -80,9 +81,11 @@ def test_skill_documents_fresh_complete_migration_guardrails():
 
 
 def test_skill_documents_cdp_first_fresh_migration():
+    # CDP-first migration contract lives in AGENTS.md and skills/SKILL.md.
+    # README has CDP and migrate-fresh in Quick Start but delegates full
+    # guardrails to the runtime skill doc.
     paths = [
         ROOT / "AGENTS.md",
-        ROOT / "README.md",
         ROOT / "skills" / "memorycollection-skill" / "SKILL.md",
     ]
 
@@ -95,20 +98,37 @@ def test_skill_documents_cdp_first_fresh_migration():
         assert "new chat" in text
         assert "save durable memory" in text
 
+    # README must at minimum reference the CDP migration workflow
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "CDP" in readme
+    assert "migrate-fresh" in readme
+
 
 def test_readmes_document_fresh_setup_contract():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     readme_zh = (ROOT / "README.zh-CN.md").read_text(encoding="utf-8")
 
-    assert "## Quickstart" in readme
+    # Section headers
+    assert "## Quick Start" in readme
     assert "## 快速开始" in readme_zh
+
+    # Install commands in both READMEs
+    assert "install.ps1" in readme
+    assert "install.sh" in readme
+    assert "install.ps1" in readme_zh
+    assert "install.sh" in readme_zh
+
+    # Doctor and migration commands
     assert "python -m memorycollection.cli doctor" in readme
-    assert "OpenCLI is optional" in readme
-    assert "OpenCLI 是可选项" in readme_zh
-    assert "USER_ACTION_REQUIRED" in readme
-    assert "USER_ACTION_REQUIRED" in readme_zh
-    assert "memory-records" in readme
-    assert "memory-records" in readme_zh
+    assert "python -m memorycollection.cli doctor" in readme_zh
+
+    # CDP browser startup
+    assert "start_debug_chrome" in readme
+    assert "start_debug_chrome" in readme_zh
+
+    # Memory store references
+    assert "data/memory_store.json" in readme
+    assert "data/memory_store.json" in readme_zh
 
 
 def test_agent_guides_point_to_linked_app_setup_guides():
