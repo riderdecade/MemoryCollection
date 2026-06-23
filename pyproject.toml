@@ -40,8 +40,8 @@ dependencies = [
 memorycollection = "memorycollection.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/memorycollection/memorycollection"
-Issues = "https://github.com/memorycollection/memorycollection/issues"
+Homepage = "https://github.com/riderdecade/MemoryCollection"
+Issues = "https://github.com/riderdecade/MemoryCollection/issues"
 
 [project.optional-dependencies]
 dev = [
