@@ -24,7 +24,7 @@ def build_onboarding_checklist(
             "id": "install",
             "title": "Install MemoryCollection dependencies",
             "detail": "Install the package and Playwright in the active Python environment. Windows users can run the helper script.",
-            "command": ".\\scripts\\setup_env.ps1  # Windows; macOS/Linux: python3 -m venv .venv && source .venv/bin/activate && pip install -e \".[dev]\" && playwright install chromium",
+            "command": ".\\install.ps1  # Windows; macOS/Linux: bash ./install.sh",
             "user_action": True,
         },
         {

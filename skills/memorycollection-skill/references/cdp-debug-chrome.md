@@ -98,7 +98,7 @@ python -m memorycollection.cli build-prompt --store data/memory_store.json --sna
 python -m memorycollection.cli cdp-inject --store data/memory_store.json --snapshot-id <snapshot_id> --target-provider chatgpt --prompt-file runtime/agent_runs/transfer_chatgpt.txt
 ```
 
-Prefer these commands over ad hoc Playwright snippets when the agent is shell-first.
+Prefer these CLI commands — do not write raw Playwright automation. The CDP connector (`connectors/cdp.py`) handles all browser interaction through the debug Chrome session.
 `cdp-collect` must finish every question before a snapshot is saved. Use the newly printed snapshot_id and the `snapshots` command to verify timestamps before building prompts. `build-prompt --output-file` writes prompt metadata next to the prompt file, and `cdp-inject --prompt-file` verifies that metadata before sending.
 
 Connect from Python:
