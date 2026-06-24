@@ -8,7 +8,7 @@ audience: ai-agent
 
 # MemoryCollection Install — Agent Skill
 
-This document is the **canonical install contract** for an AI agent setting up MemoryCollection on a user's machine. **It is the only file the user needs.** The agent's job is to follow the state machine defined here — not to improvise.
+This document is the **canonical install contract** for an AI agent setting up MemoryCollection on a user's machine. **It is the only file needed for installation and verification.** For day-to-day runtime operations (migration, external app memory), the agent loads `skills/memorycollection-skill/SKILL.md` after install. The agent's job is to follow the state machine defined here — not to improvise.
 
 **Goal:** from this single Markdown file, an agent can detect the environment, install everything, verify, and hand off a working MemoryCollection.
 
@@ -31,7 +31,11 @@ This document is the **canonical install contract** for an AI agent setting up M
 **You only need this one file.** Copy its entire content and send it to your AI agent with:
 
 ```
+# 中文
 按照下面的文档，在我的机器上安装 MemoryCollection
+
+# English
+Follow the document below and install MemoryCollection on my machine
 ```
 
 The agent will handle everything. **What you need:**
@@ -46,7 +50,12 @@ That's it. No passwords or tokens in chat.
 
 ## AGENT INSTRUCTIONS START HERE
 
-> **Critical directory rule:** The Agent MUST define `$MC_HOME` once at the start. The default is `$env:USERPROFILE\MemoryCollection`. If the user wants a different location (e.g. `D:\tools\mc` or `~/projects/MemoryCollection`), set `$MC_HOME` to that path. Every code block below starts with `Set-Location $MC_HOME`. This ONE variable is the anchor for all relative paths (`.\.venv\Scripts\python.exe`, `.\install.ps1`, `.\skills\...`, `data\...`, `runtime\...`). Never hardcode the path — always use `$MC_HOME`.
+> **Language:** All `AGENT OUTPUT` blocks in this document are templates. Match the user's language — if the user speaks English, output English; if Chinese, output Chinese. The templates below are in Chinese because the primary audience is Chinese-speaking.
+
+> **Critical directory rule:** The Agent MUST know where MemoryCollection lives.
+> - **Windows:** variable `$MC_HOME`, default `$env:USERPROFILE\MemoryCollection`. Set via `$env:MC_HOME` environment variable.
+> - **macOS/Linux:** variable `$MC_HOME`, default `$HOME/MemoryCollection`. Set via `MC_HOME` environment variable.
+> - Every code block below starts by setting the directory for its platform. Never hardcode the path — always use the variable or `${MC_HOME:-$HOME/MemoryCollection}` substitution.
 
 ---
 
@@ -126,9 +135,10 @@ try {
 PY_FOUND=false
 for cmd in python3.11 python3.12 python3.13 python3; do
     if command -v "$cmd" >/dev/null 2>&1; then
-        VER=$("$cmd" --version 2>&1 | grep -oP '\d+\.\d+' || true)
-        MAJOR=$(echo "${VER:-0.0}" | cut -d. -f1)
-        MINOR=$(echo "${VER:-0.0}" | cut -d. -f2)
+        # Use python -c to get major.minor — works on BSD grep (macOS) and GNU grep (Linux)
+        VER=$("$cmd" -c 'import sys;print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || echo "0.0")
+        MAJOR=$(echo "${VER}" | cut -d. -f1)
+        MINOR=$(echo "${VER}" | cut -d. -f2)
         if [ "${MAJOR:-0}" -ge 3 ] && [ "${MINOR:-0}" -ge 11 ]; then
             echo "[OK] Python: $cmd ($VER)"
             PY_FOUND=true
@@ -171,7 +181,17 @@ PREREQUISITES:
 
 **Do NOT proceed to git clone unless Python + Git are both ✅.** Chrome missing is a warning — CDP won't work, but installation can continue.
 
+**If the report contradicts what you observe:** the preflight script may have a false negative (e.g., Python installed but not on PATH, or detected with wrong version). If you can see that a tool IS installed, trust your observation over the script output.
+
+### AGENT OUTPUT: Prerequisites Passed
+
+After all prerequisites are ✅, tell the user:
+
+> 环境检查全部通过。开始安装 MemoryCollection，这需要几分钟——
+> 我会克隆仓库、创建 Python 虚拟环境、安装依赖和 Chromium 浏览器。请稍候。
+
 ---
+
 
 ## 1A. Fresh Install — Windows
 
@@ -192,8 +212,29 @@ $MC_HOME = if ($env:MC_HOME) { $env:MC_HOME } else { "$env:USERPROFILE\MemoryCol
 # Clone if not already present
 if (-not (Test-Path -LiteralPath $MC_HOME)) {
     Write-Host "==> Cloning MemoryCollection to $MC_HOME"
-    git clone https://github.com/riderdecade/MemoryCollection.git $MC_HOME
-    if ($LASTEXITCODE -ne 0) { throw "git clone failed — check network and git installation" }
+    $env:GIT_TERMINAL_PROMPT = "0"
+    git clone --depth 1 https://github.com/riderdecade/MemoryCollection.git $MC_HOME 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        # Fallback 1: SSH
+        $sshTest = ssh -T -o StrictHostKeyChecking=no -o ConnectTimeout=5 git@github.com 2>&1
+        if ($sshTest -match "successfully authenticated|successfully") {
+            Write-Host "[WARN] HTTPS clone failed — retrying with SSH"
+            git clone --depth 1 git@github.com:riderdecade/MemoryCollection.git $MC_HOME
+        }
+        # Fallback 2: gh CLI
+        elseif (Get-Command gh -ErrorAction SilentlyContinue) {
+            $ghAuth = gh auth status 2>&1
+            if ($LASTEXITCODE -eq 0) {
+                Write-Host "[WARN] HTTPS clone failed — retrying with gh CLI"
+                gh repo clone riderdecade/MemoryCollection $MC_HOME -- --depth 1
+            }
+        }
+        # Fallback 3: ask user to clone manually
+        else {
+            throw "Cannot clone — the repo may be private. Clone manually to $MC_HOME, then re-run."
+        }
+    }
+    if (-not (Test-Path -LiteralPath $MC_HOME)) { throw "git clone failed — check network and git installation" }
 }
 
 # All subsequent commands run from the repo root
@@ -280,6 +321,16 @@ Set-Location $MC_HOME
 | `no_tab` | Run `.\.venv\Scripts\python.exe -m memorycollection.cli cdp-open --provider <name>` |
 | `login_required` or CAPTCHA/MFA | Send `USER_ACTION_REQUIRED` → §4 |
 
+### AGENT OUTPUT: Install Complete (Before CDP)
+
+After install.ps1 / install.sh succeeds, tell the user:
+
+> MemoryCollection 已安装完成。
+>
+> **接下来需要启动 Chrome 并登录 LLM 账号。** 我会打开一个 Chrome 窗口用于 CDP 连接，请在这个窗口里逐一登录你使用的 AI 平台（ChatGPT、Gemini、Kimi、DeepSeek 等）。登录时可能需要 CAPTCHA 或手机验证码——这些必须由你手动完成。
+>
+> 登录完成后告诉我 "done"，我会继续验证环境。
+
 ---
 
 ## 1B. Fresh Install — macOS / Linux
@@ -291,13 +342,31 @@ Set-Location $MC_HOME
 ```bash
 set -euo pipefail
 
-# Where MemoryCollection will live
-MC_HOME="$HOME/MemoryCollection"
+# Where MemoryCollection will live.
+# DEFAULT: $HOME/MemoryCollection
+# Override with environment variable: export MC_HOME=/your/path
+MC_HOME="${MC_HOME:-$HOME/MemoryCollection}"
 
 # Clone if not already present
 if [ ! -d "$MC_HOME" ]; then
     echo "==> Cloning MemoryCollection to $MC_HOME"
-    git clone https://github.com/riderdecade/MemoryCollection.git "$MC_HOME"
+    GIT_TERMINAL_PROMPT=0 git clone --depth 1 https://github.com/riderdecade/MemoryCollection.git "$MC_HOME" 2>/dev/null || {
+        # Fallback 1: SSH key available?
+        if ssh -T -o StrictHostKeyChecking=no -o ConnectTimeout=5 git@github.com 2>&1 | grep -qiE 'successfully authenticated|successfully'; then
+            echo "[WARN] HTTPS clone failed — retrying with SSH"
+            GIT_TERMINAL_PROMPT=0 git clone --depth 1 git@github.com:riderdecade/MemoryCollection.git "$MC_HOME"
+        # Fallback 2: gh CLI authenticated?
+        elif command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+            echo "[WARN] HTTPS clone failed — retrying with gh CLI"
+            gh repo clone riderdecade/MemoryCollection "$MC_HOME" -- --depth 1
+        # Fallback 3: manual
+        else
+            echo "FATAL: Cannot clone. The repo may be private."
+            echo "Manually clone it to $MC_HOME, then re-run this script:"
+            echo "  git clone https://github.com/riderdecade/MemoryCollection.git $MC_HOME"
+            exit 1
+        fi
+    }
 fi
 
 # All subsequent commands run from the repo root
@@ -315,12 +384,12 @@ else
     PY_CMD=""
     for cmd in python3.11 python3.12 python3.13 python3; do
         if command -v "$cmd" >/dev/null 2>&1; then
-            VER=$("$cmd" --version 2>&1 | grep -oP '\d+\.\d+' || true)
-            MAJOR=$(echo "${VER:-0.0}" | cut -d. -f1)
-            MINOR=$(echo "${VER:-0.0}" | cut -d. -f2)
+            VER=$("$cmd" -c 'import sys;print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || echo "0.0")
+            MAJOR=$(echo "${VER}" | cut -d. -f1)
+            MINOR=$(echo "${VER}" | cut -d. -f2)
             if [ "${MAJOR:-0}" -ge 3 ] && [ "${MINOR:-0}" -ge 11 ]; then
                 PY_CMD="$cmd"
-                echo "    Using Python: $PY_CMD ($VER)"
+                echo "    Using Python: $PY_CMD ($("$PY_CMD" --version 2>&1))"
                 break
             fi
         fi
@@ -374,7 +443,7 @@ echo "Installation complete. Location: $MC_HOME"
 ### Step 2: Verify CDP and Providers
 
 ```bash
-cd "$HOME/MemoryCollection"
+cd "${MC_HOME:-$HOME/MemoryCollection}"
 ./.venv/bin/python -m memorycollection.cli cdp-status
 ./.venv/bin/python -m memorycollection.cli check-logins --provider chatgpt --provider gemini --provider deepseek --provider kimi
 ```
@@ -400,7 +469,7 @@ git pull --ff-only
 
 **macOS / Linux:**
 ```bash
-cd "$HOME/MemoryCollection"
+cd "${MC_HOME:-$HOME/MemoryCollection}"
 git pull --ff-only
 bash ./install.sh   # idempotent — skips done steps, upgrades pip packages
 ```
@@ -417,15 +486,22 @@ Proceed to §2.
 
 ### 2.1 CDP Status
 
+> **If you use a proxy (HTTP_PROXY / HTTPS_PROXY):** localhost CDP checks may be hijacked by your proxy and return 502. Run this first:
+> ```bash
+> export NO_PROXY="${NO_PROXY:-},127.0.0.1,localhost"
+> ```
+
 **Windows:**
 ```powershell
+$env:NO_PROXY = "${env:NO_PROXY},127.0.0.1,localhost"
 Set-Location $MC_HOME
 .\.venv\Scripts\python.exe -m memorycollection.cli cdp-status
 ```
 
 **macOS / Linux:**
 ```bash
-cd "$HOME/MemoryCollection"
+export NO_PROXY="${NO_PROXY:-},127.0.0.1,localhost"
+cd "${MC_HOME:-$HOME/MemoryCollection}"
 ./.venv/bin/python -m memorycollection.cli cdp-status
 ```
 
@@ -433,16 +509,19 @@ cd "$HOME/MemoryCollection"
 |--------|--------|
 | Reachable endpoint | ✅ |
 | `Connection refused` | Start CDP Chrome → §3 |
+| `502 Bad Gateway` | Proxy is intercepting localhost — set `NO_PROXY` (see box above) |
 
 ### 2.2 Provider Logins
 
 **Windows:**
 ```powershell
+Set-Location $MC_HOME
 .\.venv\Scripts\python.exe -m memorycollection.cli check-logins --provider chatgpt --provider gemini --provider deepseek --provider kimi
 ```
 
 **macOS / Linux:**
 ```bash
+cd "${MC_HOME:-$HOME/MemoryCollection}"
 ./.venv/bin/python -m memorycollection.cli check-logins --provider chatgpt --provider gemini --provider deepseek --provider kimi
 ```
 
@@ -460,6 +539,12 @@ VERIFICATION:
 ---
 
 ## 3. CDP Browser Setup
+
+> **If you use a proxy (HTTP_PROXY / HTTPS_PROXY):** your proxy may intercept CDP requests to `127.0.0.1:9222`. Set `NO_PROXY` before any CDP command:
+> ```bash
+> export NO_PROXY="${NO_PROXY:-},127.0.0.1,localhost"   # macOS / Linux
+> $env:NO_PROXY = "${env:NO_PROXY},127.0.0.1,localhost"  # Windows
+> ```
 
 > **IMPORTANT — Why you may need to re-login:**
 > 
@@ -493,7 +578,7 @@ Invoke-RestMethod -Uri "http://127.0.0.1:9222/json/version"
 ### macOS / Linux
 
 ```bash
-cd "$HOME/MemoryCollection"
+cd "${MC_HOME:-$HOME/MemoryCollection}"
 
 # Standard: dedicated debug profile (recommended)
 ./skills/memorycollection-skill/scripts/start_debug_chrome.sh \
@@ -551,7 +636,7 @@ Set-Location $MC_HOME
 
 **macOS / Linux:**
 ```bash
-cd "$HOME/MemoryCollection"
+cd "${MC_HOME:-$HOME/MemoryCollection}"
 ./.venv/bin/python -m memorycollection.cli probe-integration --connector <connector>
 ```
 
@@ -559,27 +644,77 @@ Expected: `status=authenticated, auth_account_name=<name>`.
 
 ---
 
-## 6. First-Run Smoke Test
+## 6. First-Run Verification
+
+This is a lightweight smoke check — it confirms the install works without running a full end-to-end migration.
 
 **Windows:**
 ```powershell
 Set-Location $MC_HOME
-.\.venv\Scripts\python.exe -m memorycollection.cli migrate-fresh --store data\memory_store.json --source-provider chatgpt --target-provider gemini --raw-dir runtime\agent_runs --transport cdp
+.\.venv\Scripts\python.exe -m memorycollection.cli cdp-status
+.\.venv\Scripts\python.exe -m memorycollection.cli check-logins --provider chatgpt --provider gemini
 ```
 
 **macOS / Linux:**
 ```bash
-cd "$HOME/MemoryCollection"
-./.venv/bin/python -m memorycollection.cli migrate-fresh --store data/memory_store.json --source-provider chatgpt --target-provider gemini --raw-dir runtime/agent_runs --transport cdp
+cd "${MC_HOME:-$HOME/MemoryCollection}"
+./.venv/bin/python -m memorycollection.cli cdp-status
+./.venv/bin/python -m memorycollection.cli check-logins --provider chatgpt --provider gemini
+```
+
+Both commands should exit 0. `check-logins` should show `likely_logged_in` for each provider (after the user has logged in via the CDP Chrome window).
+
+When you're ready to run an actual migration:
+```powershell
+.\.venv\Scripts\python.exe -m memorycollection.cli migrate-fresh --store data\memory_store.json --source-provider chatgpt --target-provider gemini --raw-dir runtime\agent_runs --transport cdp
 ```
 
 Watch for `progress_step=N/8`. If a target fails, use the printed `resume_hint=inject target=<provider>` command — **never re-extract the source just to retry one failed target.**
 
 ---
 
-## 7. After Install: Runtime Skill
+## 7. After Install: Agent Proactive Guidance
 
-MemoryCollection is now installed. The Agent should load the runtime skill for day-to-day operations:
+MemoryCollection is now installed and verified. The Agent MUST proactively tell the user what they can do. Choose from the templates below based on what's applicable.
+
+### 7.1 Standard Handoff (all users)
+
+> MemoryCollection 安装完成！以下是你可以做的事：
+>
+> **🧠 记忆迁移** — 把你在某个 AI 平台积累的记忆，迁移到其他平台：
+> - "帮我把 ChatGPT 的记忆迁移到 Gemini"
+> - "把我 Kimi 里的记忆提取出来，注入到 DeepSeek"
+> - 支持任意搭配：ChatGPT ↔ Gemini ↔ DeepSeek ↔ Kimi ↔ Doubao ↔ Grok
+>
+> **📂 外部记忆提取** — 从你日常使用的 App 里提取个人知识：
+> - "帮我从 Notion 收集关于'研究'的笔记"
+> - "从我的 GitHub 提取 Glucose 相关的项目记忆"
+> - 需要先在 `local.env` 里配置相应 Token（Notion / GitHub），我可以教你怎么做
+>
+> **🖥️ Memory Library 前端** — 可视化浏览和编辑记忆库：
+> - "打开 Memory Library 前端" → 访问 http://127.0.0.1:8766/
+> - 或手动运行：`python -m uvicorn memorycollection.app:app --host 127.0.0.1 --port 8766`
+>
+> 现在试试第一条？告诉我你想从哪里开始。
+
+### 7.2 Chrome Login Reminder (if CDP Chrome was just started)
+
+If the CDP Chrome window opened for the first time, the user may not have logged into providers yet. Add:
+
+> ⚠️ **提醒**：CDP Chrome 使用的是独立调试 Profile，不会自动同步你日常 Chrome 里的登录状态。请在 CDP Chrome 窗口中登录你需要迁移的 LLM 平台。每个平台只需登录一次，之后会自动保持。
+
+### 7.3 After Migration Completion (for future runs)
+
+Whenever a migration succeeds, tell the user:
+
+> 迁移完成！Snapshot ID: `<id>`
+> - 目标平台已收到你的记忆，可以在该平台的新对话中验证
+> - 如需迁移到更多平台：`python -m memorycollection.cli cdp-inject --snapshot-id <id> --target-provider <target>`
+> - 查看记忆库：`python -m memorycollection.cli memory-records --store data/memory_store.json`
+
+### 7.4 Runtime Skill
+
+The Agent should load the runtime skill for day-to-day operations:
 
 ```
 Read skills/memorycollection-skill/SKILL.md for web LLM migration and external app memory workflows.
@@ -640,22 +775,30 @@ Key runtime commands (from repo root):
 
 ## 10. Final Handoff
 
+The Agent MUST deliver this summary. Fill in the `<placeholders>` with actual values from the install run.
+
 ```text
-MemoryCollection is installed and verified on this machine.
+MemoryCollection is installed and verified.
 
-- Location: <MC_HOME>
-- CDP:      http://127.0.0.1:9222
-- Ready providers: <list>
-- Memory store: <MC_HOME>/data/memory_store.json
+Location:   <MC_HOME>
+CDP:        http://127.0.0.1:9222
+Providers:  <list of likely_logged_in providers>
+Store:      <MC_HOME>/data/memory_store.json
 
-Next steps:
-1. Memory Library UI: cd <MC_HOME> && python -m uvicorn memorycollection.app:app --host 127.0.0.1 --port 8766
-   Open http://127.0.0.1:8766/
-2. Run a migration (see §6)
-3. Collect external memories (see §5)
-4. Read the runtime skill: <MC_HOME>/skills/memorycollection-skill/SKILL.md
+You can now ask me to:
+  "migrate my ChatGPT memory to Gemini"
+  "collect my Notion research notes"
+  "open the Memory Library frontend"
+  "show me all stored memory records"
 
-Provider logins stay in the visible Chrome browser profile. MemoryCollection does not store passwords.
+Or run commands yourself from <MC_HOME>:
+  python -m memorycollection.cli migrate-fresh --store data/memory_store.json --source-provider <src> --target-provider <tgt> --raw-dir runtime/agent_runs --transport cdp
+
+Memory Library UI (if you prefer to browse visually):
+  python -m uvicorn memorycollection.app:app --host 127.0.0.1 --port 8766
+  → http://127.0.0.1:8766/
+
+Provider logins are stored in the CDP Chrome profile. No passwords leave your machine.
 ```
 
 ---

@@ -1,11 +1,13 @@
 ---
 name: memorycollection-skill
-description: Use when migrating memory or continuity between web LLM providers such as ChatGPT, Gemini, Claude, and DeepSeek with MemoryCollection; when collecting external app/MCP memory records from GitHub, Gmail, Calendar, Drive, Notion, Slack, Teams, Outlook, LinkedIn, Jira, or Linear; when an agent needs to launch or attach to a Chrome DevTools Protocol browser with --remote-debugging-port=9222; when provider login, CAPTCHA, MFA, or browser trust blocks Playwright-managed profiles; or when Codex, Claude Code, GitHub Copilot, or another GUI agent needs reusable instructions for collecting, saving, building, and injecting MemoryCollection handoff prompts.
+description: Use when migrating memory between web LLM providers (ChatGPT, Gemini, DeepSeek, Kimi, Doubao, Grok, Claude, etc.) with MemoryCollection; when collecting external app memory from GitHub, Notion, Gmail, and other integrations; when an agent needs to launch or attach to a CDP debug Chrome browser; when login, CAPTCHA, MFA, or trust checks require a visible user-controlled browser; or when building and injecting MemoryCollection handoff prompts.
 ---
 
 # MemoryCollectionSkill
 
-MemoryCollectionSkill is the single source of truth for agent-assisted web LLM memory migration. Use the MemoryCollection CLI for snapshots and prompt generation. The default workflow is CDP-first: attach to a user-visible Chromium-family browser through Chrome DevTools Protocol, record a JSONL pipeline trace, use OpenCLI only for explicit OpenCLI transport diagnostics or compatibility runs, and use manual help only for provider trust checks.
+MemoryCollectionSkill is the **runtime** skill for day-to-day web LLM memory migration. For installation, see `install/MC_skill_install.md` — the one-shot install contract that sets up the Python environment, dependencies, and CDP browser.
+
+Use the MemoryCollection CLI for snapshots and prompt generation. The default workflow is CDP-first: attach to a user-visible Chromium-family browser through Chrome DevTools Protocol, record a JSONL pipeline trace, use OpenCLI only for explicit OpenCLI transport diagnostics or compatibility runs, and use manual help only for provider trust checks.
 
 MemoryCollection is agent-mounted. Run extraction, migration, integration collection, prompt generation, injection, and verification through CLI/API commands. The local webpage is only a Memory Library manager for filtering, sorting, editing, and saving records that already exist in the local stores; do not use it as a migration console.
 
@@ -72,11 +74,11 @@ python -m memorycollection.cli memory-records --store data/memory_store.json
 python -m memorycollection.cli memory-records --store data/integration_memory_store.json
 ```
 
-Do not default to MemoryCollection's Playwright-managed persistent browser profile for mainstream web LLMs when login, CAPTCHA, MFA, or suspicious-device checks matter. That profile often appears as a new device. A visible debug browser lets the user complete provider trust checks manually, then lets the agent operate the same trusted browser via CDP.
+Always use a visible CDP debug browser for web LLM automation. The user completes login, CAPTCHA, MFA, and suspicious-device checks manually in that browser, then the agent operates the same trusted session via CDP. Start the browser with `start_debug_chrome.ps1` (Windows) or `start_debug_chrome.sh` (macOS/Linux) before any migrate or collect operation.
 
 ## Workflow
 
-1. Start or verify the debug browser on `127.0.0.1:9222`.
+1. Start or verify a Chromium-family debug browser with `--remote-debugging-port=9222` on `127.0.0.1:9222`. Use `start_debug_chrome.ps1` (Windows) or `start_debug_chrome.sh` (macOS/Linux).
 2. Run `python -m memorycollection.cli doctor --store data/memory_store.json --raw-dir runtime/agent_runs`. OpenCLI may be `ok=false required=false`; that is acceptable for the base CDP path.
 3. Open each provider page inside that debug browser.
 4. Ask the user to complete login, CAPTCHA, MFA, or provider verification manually when needed.
@@ -119,6 +121,13 @@ Source settings extraction is profile-configured and currently ChatGPT-only. Whe
 
 Web LLM migration remains the primary workflow. External app/MCP memory is collected through a separate integration boundary and saved separately from snapshots.
 
+For consolidated extraction (preferred — single record per query, agent processes raw data):
+```powershell
+python -m memorycollection.cli collect-memory --connector notion --query "research notes" --save
+python -m memorycollection.cli collect-memory --connector github --query "Glucose" --save
+```
+
+For per-page/per-repo debugging output:
 ```powershell
 python -m memorycollection.cli integrations
 python -m memorycollection.cli collect-integration --connector github --query memory --save
@@ -160,6 +169,7 @@ python -m memorycollection.cli check-logins --provider gemini --provider chatgpt
 python -m memorycollection.cli cdp-settings-extract --provider chatgpt --output-file runtime/agent_runs/chatgpt_settings_memory.md
 python -m memorycollection.cli cdp-settings-import --provider chatgpt --text "Remember that the user wants MemoryCollection settings memory to be fast and agent-operable."
 python -m memorycollection.cli integrations
+python -m memorycollection.cli collect-memory --connector notion --query <topic> --save
 python -m memorycollection.cli collect-integration --connector github --query memory --save
 python -m memorycollection.cli cdp-open --provider gemini
 python -m memorycollection.cli cdp-collect --store data/memory_store.json --provider gemini --raw-file runtime/agent_runs/gemini_memory.md --tag agent-assisted --tag cdp-debug-chrome

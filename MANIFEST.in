@@ -1,9 +1,13 @@
 include README.md
+include README.zh-CN.md
 include LICENSE
 include CONTRIBUTING.md
 include SECURITY.md
 include CODE_OF_CONDUCT.md
 include OPEN_SOURCE_CHECKLIST.md
+include install.ps1
+include install.sh
+recursive-include install *.md
 recursive-include scripts *.ps1 *.bat *.sh
 recursive-include skills *.md *.ps1 *.sh *.py
 recursive-include static *

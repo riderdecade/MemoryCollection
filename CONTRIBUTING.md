@@ -5,9 +5,9 @@ Thanks for helping improve MemoryCollection. This project touches private memory
 ## Development Setup
 
 ```powershell
-git clone <repo-url> MemoryCollection
+git clone https://github.com/riderdecade/MemoryCollection.git MemoryCollection
 cd MemoryCollection
-.\scripts\setup_env.ps1
+.\install.ps1
 ```
 
 Or set up manually:

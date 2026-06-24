@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "memorycollection"
 version = "0.1.0"
-description = "Lightweight local MVP for collecting and transferring web LLM memory snapshots."
+description = "Agent-mounted web LLM memory migration and external app memory extraction — CDP-first, local-first."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }

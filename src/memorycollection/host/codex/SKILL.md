@@ -49,7 +49,7 @@ python -m memorycollection.cli build-prompt --store data/memory_store.json --sna
 python -m memorycollection.cli cdp-inject --store data/memory_store.json --snapshot-id <snapshot_id> --target-provider chatgpt --prompt-file runtime/agent_runs/transfer_chatgpt.txt
 ```
 
-Do not default to MemoryCollection's Playwright-managed browser profile for mainstream web LLM login flows. Ask the user to complete login, CAPTCHA, MFA, or provider verification in the visible debug Chrome, then continue through CDP.
+Always use the CDP debug Chrome browser. Ask the user to complete login, CAPTCHA, MFA, or provider verification in the visible Chrome window, then continue through CDP.
 
 ## Migration Flow
 
